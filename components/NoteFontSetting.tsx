@@ -30,7 +30,7 @@ export default function NoteFontSetting({ initial }: { initial: string }) {
 
   return (
     <div>
-      <div role="radiogroup" aria-label="메모 글씨체" className="grid grid-cols-3 gap-2">
+      <div role="radiogroup" aria-label="메모 글씨체" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         {NOTE_FONTS.map((f) => {
           const selected = font === f.value;
           return (
@@ -41,12 +41,12 @@ export default function NoteFontSetting({ initial }: { initial: string }) {
               aria-checked={selected}
               disabled={saving !== null}
               onClick={() => choose(f.value)}
-              className={`min-h-[72px] rounded-xl border px-3 py-2 text-left transition ${
+              className={`flex min-h-[56px] items-center justify-between gap-3 rounded-xl border px-4 py-2 text-left transition sm:min-h-[80px] sm:flex-col sm:items-start sm:justify-center sm:gap-1 ${
                 selected ? "border-ink bg-ink text-paper" : "border-ink/20 bg-white text-ink hover:border-ink/40"
               }`}
             >
-              <span className="block text-sm">{saving === f.value ? "저장 중…" : f.label}</span>
-              <span className="block text-2xl leading-tight" style={{ fontFamily: f.family }}>
+              <span className="text-[15px]">{saving === f.value ? "저장 중…" : f.label}</span>
+              <span className="whitespace-nowrap text-2xl leading-tight" style={{ fontFamily: f.family }}>
                 봄이 왔다
               </span>
             </button>

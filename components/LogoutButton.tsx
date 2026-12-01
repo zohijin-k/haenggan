@@ -16,7 +16,7 @@ export default function LogoutButton() {
           window.location.assign("/login");
         }
       }}
-      className="h-11 rounded-xl border border-ink/20 px-4 text-[15px] text-ink transition hover:border-ink/40 disabled:opacity-50"
+      className="h-11 shrink-0 whitespace-nowrap rounded-xl border border-ink/20 px-4 text-[15px] text-ink transition hover:border-ink/40 disabled:opacity-50"
     >
       로그아웃
     </button>
