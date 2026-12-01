@@ -7,7 +7,7 @@
 # 접속 정보는 환경변수로만 받는다(저장소에 넣지 않는다):
 #   JCLOUD_HOST=s.jedutools.io JCLOUD_PORT=<포트> JCLOUD_KEY=~/.ssh/<키 파일> bash scripts/deploy.sh
 # 선택: REMOTE_DIR(기본 haenggan), PLATFORM(강제 지정), DRY_RUN=1(명령만 출력),
-#       --seed(배포 뒤 예시 데이터 만들기; 서버 .env에 SEED_* 필요)
+#       --seed(배포 뒤 예시 데이터 만들기; 계정은 서버 .env의 SEED_*, 없으면 무작위 비밀번호를 출력)
 # APP_PORT 등 서버 설정은 서버의 ~/haenggan/.env에 둔다(docs/deploy.md).
 set -euo pipefail
 

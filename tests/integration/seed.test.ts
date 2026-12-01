@@ -60,7 +60,7 @@ describe("시드", () => {
   it("여러 번 실행해도 계정과 모임이 늘지 않는다", async () => {
     const first = await seed(getDb());
     const second = await seed(getDb());
-    expect(second).toEqual({ code: first.code, created: false });
+    expect(second).toMatchObject({ code: first.code, created: false });
     expect((await getDb().select({ n: count() }).from(users))[0].n).toBe(2);
     expect((await getDb().select({ n: count() }).from(groups))[0].n).toBe(1);
     expect((await getDb().select({ n: count() }).from(highlights))[0].n).toBe(2);
@@ -81,9 +81,28 @@ describe("시드", () => {
     expect(hostSees.map((h: { author: { nickname: string } }) => h.author.nickname)).toEqual(["점순"]);
   });
 
-  it(".env 값이 없으면 이유를 알려 주고 아무것도 만들지 않는다", async () => {
+  it(".env 값이 없으면 기본 이메일과 무작위 비밀번호로 만들고, 다시 실행해도 비밀번호를 바꾸지 않는다", async () => {
+    for (const k of Object.keys(ENV)) delete process.env[k];
+    const first = await seed(getDb());
+    expect(first.created).toBe(true);
+    expect(first.accounts.map((a) => a.email)).toEqual(["host@haenggan.test", "member@haenggan.test"]);
+    const [hostPw, memberPw] = first.accounts.map((a) => a.password);
+    expect(hostPw).toMatch(/^[0-9a-f]{16}$/);
+    expect(memberPw).toMatch(/^[0-9a-f]{16}$/);
+    expect(hostPw).not.toBe(memberPw);
+
+    const again = await seed(getDb(), { reset: true });
+    expect(again.accounts.map((a) => a.password)).toEqual([null, null]);
+    await login("host@haenggan.test", hostPw!);
+    await login("member@haenggan.test", memberPw!);
+  });
+
+  it("비밀번호만 비어 있으면 그 계정만 무작위 비밀번호로 만든다", async () => {
     delete process.env.SEED_MEMBER_PASSWORD;
-    await expect(seed(getDb())).rejects.toThrow(".env에 SEED_MEMBER_PASSWORD가 없어요");
-    expect((await getDb().select({ n: count() }).from(groups))[0].n).toBe(0);
+    const { accounts } = await seed(getDb());
+    expect(accounts[0]).toEqual({ label: "방장", email: "host.seed@example.com", password: null });
+    expect(accounts[1].email).toBe(ENV.SEED_MEMBER_EMAIL);
+    await login(ENV.SEED_MEMBER_EMAIL, accounts[1].password!);
+    await login(ENV.SEED_HOST_EMAIL, ENV.SEED_HOST_PASSWORD);
   });
 });
