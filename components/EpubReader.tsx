@@ -1,110 +1,102 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import type { Highlight } from "@/lib/types";
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { withAlpha } from "@/lib/palette";
 
 type SelectionRect = { x: number; y: number; width: number; height: number };
 
-type SelectionInfo = {
+export type ReaderSelection = {
   cfiRange: string;
   text: string;
   chapterHref: string | null;
   rect: SelectionRect | null;
+  clear: () => void;
 };
 
-type ReaderApi = {
-  compareCfi: (a: string, b: string) => number;
-  goToCfi: (cfi: string) => void;
+export type TocItem = { label: string; href: string };
+
+export type ReaderMark = { id: string; cfiRange: string; color: string };
+
+export type ReaderHandle = {
+  next: () => void;
+  prev: () => void;
+  display: (target: string) => void;
 };
 
 type Props = {
-  epubUrl: string;
-  visibleHighlights: Highlight[];
+  bookData: ArrayBuffer;
+  startCfi: string | null;
+  marks: ReaderMark[];
   myColor: string;
-  startCfi?: string | null;
-  onReady?: (api: ReaderApi) => void;
-  onSelection?: (info: SelectionInfo) => void;
-  onLocationChange?: (cfi: string, percentage: number, chapterHref: string) => void;
-  // 겹치는 밑줄을 한꺼번에 클릭했을 수도 있어서, 클릭한 위치와 겹치는 모든
-  // 하이라이트 id를 함께 넘긴다 (겹치지 않으면 배열 길이는 1).
-  onHighlightClick?: (highlightIds: string[]) => void;
+  onReady?: (toc: TocItem[]) => void;
+  onSelection?: (sel: ReaderSelection) => void;
+  onLocationChange?: (loc: { cfi: string; percentage: number; href: string }) => void;
+  // 겹치는 밑줄을 한꺼번에 눌렀을 수도 있어서 그 자리의 밑줄 id를 모두 넘긴다.
+  onMarkClick?: (highlightIds: string[]) => void;
 };
 
-// 작품 원본 조판을 최대한 살리되, 폰트를 너무 튀지 않는 UI 서체로 통일한다.
-// (읽기 폰트 선택은 없앴고, 사용자가 고르는 건 자기 메모 서체다 — lib/notePrefs.ts)
 const READER_FONT = `"Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif`;
 
-// iframe 내부 문서엔 우리 Tailwind 스타일시트가 닿지 않아 순수 CSS로 직접 주입한다.
+// iframe 안 문서에는 Tailwind가 닿지 않아 CSS를 직접 넣는다. 본문 17px.
 const READER_CSS = `
   body, body * { font-family: ${READER_FONT} !important; }
+  body { font-size: 17px !important; line-height: 1.8 !important; color: #18181b; }
   mark { background: transparent !important; }
-  .exch-underline { cursor: pointer; }
 `;
 
-// 드래그로 문장을 고르는 동안 보이는 선택 색 = "내 고유색"
 function selectionCss(color: string) {
   return `::selection { background: ${withAlpha(color, 0.3)} !important; }`;
 }
 
-export default function EpubReader({
-  epubUrl,
-  visibleHighlights,
-  myColor,
-  startCfi,
-  onReady,
-  onSelection,
-  onLocationChange,
-  onHighlightClick,
-}: Props) {
+// epub.js는 밑줄을 CFI로 구분해서 같은 CFI에는 하나만 그릴 수 있다. 같은 문장에 여러 사람이 그었으면
+// 한 줄로 묶고, 누르면 묶인 메모를 모두 보여 준다.
+function groupByCfi(marks: ReaderMark[]): Map<string, { ids: string[]; color: string }> {
+  const map = new Map<string, { ids: string[]; color: string }>();
+  for (const m of marks) {
+    const g = map.get(m.cfiRange);
+    if (g) g.ids.push(m.id);
+    else map.set(m.cfiRange, { ids: [m.id], color: m.color });
+  }
+  return map;
+}
+
+const EpubReader = forwardRef<ReaderHandle, Props>(function EpubReader(
+  { bookData, startCfi, marks, myColor, onReady, onSelection, onLocationChange, onMarkClick },
+  ref
+) {
   const viewerRef = useRef<HTMLDivElement>(null);
   const renditionRef = useRef<any>(null);
-  const bookRef = useRef<any>(null);
-  const addedHighlightIds = useRef<Set<string>>(new Set());
-  // 같은 줄에서 서로 겹치는(x축이 이어지는) 밑줄들의 id 그룹 — restyleUnderlines가
-  // 다시 계산할 때마다 최신 상태로 갱신되고, 클릭 콜백은 이걸 그때그때 읽는다.
-  const overlapGroupsRef = useRef<Record<string, string[]>>({});
-  const onSelectionRef = useRef(onSelection);
-  const onHighlightClickRef = useRef(onHighlightClick);
-  const onLocationChangeRef = useRef(onLocationChange);
+  const drawn = useRef<Map<string, string>>(new Map()); // cfi → "ids|color"
+  const overlapGroups = useRef<Record<string, string[]>>({});
+  const callbacks = useRef({ onReady, onSelection, onLocationChange, onMarkClick });
+  callbacks.current = { onReady, onSelection, onLocationChange, onMarkClick };
   const myColorRef = useRef(myColor);
-
-  onSelectionRef.current = onSelection;
-  onHighlightClickRef.current = onHighlightClick;
-  onLocationChangeRef.current = onLocationChange;
   myColorRef.current = myColor;
+  const marksRef = useRef(marks);
+  marksRef.current = marks;
 
-  // 밑줄(marks-pane <line>)들을 다시 칠하고, 같은 줄에서 x축이 겹치는 것끼리는
-  // "lane"만큼 아래로 내려 겹쳐 보이게 한다. marks-pane이 리사이즈 때마다
-  // 자식 요소를 통째로 새로 그리기 때문에, MutationObserver로 매번 다시 입힌다.
-  const restyleScheduled = useRef(false);
-  const restyleUnderlines = useRef(() => {});
-  restyleUnderlines.current = () => {
+  useImperativeHandle(ref, () => ({
+    next: () => renditionRef.current?.next(),
+    prev: () => renditionRef.current?.prev(),
+    display: (target: string) => renditionRef.current?.display(target),
+  }));
+
+  // 밑줄(SVG line)을 다시 칠하고, 같은 줄에서 겹치는 것은 조금씩 아래로 내려 서로 가리지 않게 한다.
+  const restyle = useRef(() => {});
+  restyle.current = () => {
     const root = viewerRef.current;
     if (!root) return;
     const lines = Array.from(root.querySelectorAll("svg line")) as SVGLineElement[];
-    if (!lines.length) return;
-
-    // 같은 시각적 줄(y1이 4px 이내)끼리 묶는다.
     const buckets = new Map<number, SVGLineElement[]>();
     for (const ln of lines) {
-      const y = parseFloat(ln.getAttribute("y1") || "0");
-      const key = Math.round(y / 4);
-      const arr = buckets.get(key) ?? [];
-      arr.push(ln);
-      buckets.set(key, arr);
+      const key = Math.round(parseFloat(ln.getAttribute("y1") || "0") / 4);
+      buckets.set(key, [...(buckets.get(key) ?? []), ln]);
     }
-
-    // 클릭 시 "겹친 메모를 함께 보여주기" 위해, x축이 이어지는(겹치는) 밑줄들의
-    // highlight id를 하나의 그룹으로 묶어둔다.
     const groupMap: Record<string, string[]> = {};
-
     for (const group of buckets.values()) {
-      group.sort(
-        (a, b) => parseFloat(a.getAttribute("x1") || "0") - parseFloat(b.getAttribute("x1") || "0")
-      );
-      const laneEnd: number[] = []; // laneEnd[l] = 그 lane을 차지한 마지막 밑줄의 x2
-      let clusterIds: string[] = [];
+      group.sort((a, b) => parseFloat(a.getAttribute("x1") || "0") - parseFloat(b.getAttribute("x1") || "0"));
+      const laneEnd: number[] = [];
+      let cluster: string[] = [];
       let clusterEnd = -Infinity;
       for (const ln of group) {
         const x1 = parseFloat(ln.getAttribute("x1") || "0");
@@ -112,45 +104,80 @@ export default function EpubReader({
         let lane = 0;
         while (lane < laneEnd.length && laneEnd[lane] > x1 + 0.5) lane++;
         laneEnd[lane] = x2;
-
         const g = ln.parentElement as unknown as SVGGElement | null;
-        const color = (g && (g as any).dataset?.color) || ln.getAttribute("stroke") || "#18181b";
-        const highlightId = (g && (g as any).dataset?.highlightId) as string | undefined;
+        const color = g?.dataset?.color || "#18181b";
+        const ids = (g?.dataset?.highlightIds || "").split(",").filter(Boolean);
         ln.setAttribute("stroke", color);
         ln.setAttribute("stroke-width", "2");
-        ln.setAttribute("stroke-opacity", "0.9");
+        ln.setAttribute("stroke-opacity", "0.95");
         ln.setAttribute("stroke-linecap", "round");
         ln.setAttribute("transform", `translate(0, ${lane * 3})`);
-
-        if (highlightId) {
-          if (clusterIds.length && x1 <= clusterEnd + 0.5) {
-            clusterIds.push(highlightId);
-          } else {
-            for (const id of clusterIds) groupMap[id] = clusterIds;
-            clusterIds = [highlightId];
+        if (ids.length) {
+          if (cluster.length && x1 <= clusterEnd + 0.5) cluster.push(...ids);
+          else {
+            for (const id of cluster) groupMap[id] = cluster;
+            cluster = [...ids];
           }
           clusterEnd = Math.max(clusterEnd, x2);
         }
       }
-      for (const id of clusterIds) groupMap[id] = clusterIds;
+      for (const id of cluster) groupMap[id] = cluster;
     }
+    overlapGroups.current = groupMap;
+  };
 
-    overlapGroupsRef.current = groupMap;
+  // 받은 밑줄 목록과 화면의 밑줄을 맞춘다: 없어진 것·색이 바뀐 것은 지우고, 새로 생긴 것은 그린다.
+  const sync = useRef(() => {});
+  sync.current = () => {
+    const rendition = renditionRef.current;
+    if (!rendition) return;
+    const wanted = groupByCfi(marksRef.current);
+    for (const [cfi, key] of Array.from(drawn.current)) {
+      const w = wanted.get(cfi);
+      if (!w || `${w.ids.join(",")}|${w.color}` !== key) {
+        try {
+          rendition.annotations.remove(cfi, "underline");
+        } catch {
+          // 이미 사라진 밑줄
+        }
+        drawn.current.delete(cfi);
+      }
+    }
+    for (const [cfi, w] of wanted) {
+      if (drawn.current.has(cfi)) continue;
+      try {
+        rendition.annotations.underline(
+          cfi,
+          { color: w.color, highlightIds: w.ids.join(",") },
+          () => {
+            const group = overlapGroups.current[w.ids[0]] ?? w.ids;
+            callbacks.current.onMarkClick?.(Array.from(new Set([...w.ids, ...group])));
+          },
+          "hg-underline",
+          { "mix-blend-mode": "normal" }
+        );
+        drawn.current.set(cfi, `${w.ids.join(",")}|${w.color}`);
+      } catch {
+        // 아직 그 장이 그려지지 않았을 수 있다. 다음 이동 때 다시 그린다.
+      }
+    }
+    restyle.current();
   };
 
   useEffect(() => {
     const root = viewerRef.current;
     if (!root || typeof MutationObserver === "undefined") return;
+    let scheduled = false;
     let alive = true;
     const observer = new MutationObserver(() => {
-      if (restyleScheduled.current) return;
-      restyleScheduled.current = true;
+      if (scheduled) return;
+      scheduled = true;
       requestAnimationFrame(() => {
-        restyleScheduled.current = false;
+        scheduled = false;
         if (!alive) return;
         observer.disconnect();
         try {
-          restyleUnderlines.current();
+          restyle.current();
         } finally {
           observer.observe(root, { childList: true, subtree: true });
         }
@@ -165,14 +192,16 @@ export default function EpubReader({
 
   useEffect(() => {
     let cancelled = false;
+    let book: any = null;
+    const keyHandler = (e: KeyboardEvent) => {
+      if (e.key === "ArrowRight") renditionRef.current?.next();
+      if (e.key === "ArrowLeft") renditionRef.current?.prev();
+    };
 
-    async function init() {
+    (async () => {
       const ePub = (await import("epubjs")).default;
-      const { EpubCFI } = await import("epubjs");
       if (cancelled || !viewerRef.current) return;
-
-      const book = ePub(epubUrl);
-      bookRef.current = book;
+      book = ePub(bookData.slice(0));
       const rendition = book.renderTo(viewerRef.current, {
         width: "100%",
         height: "100%",
@@ -180,132 +209,112 @@ export default function EpubReader({
         flow: "paginated",
       });
       renditionRef.current = rendition;
+      drawn.current.clear();
 
       rendition.hooks.content.register((contents: any) => {
         try {
-          contents.addStylesheetCss(READER_CSS, "haenggan-reader-base");
-          contents.addStylesheetCss(selectionCss(myColorRef.current), "haenggan-reader-select");
+          contents.addStylesheetCss(READER_CSS, "hg-reader-base");
+          contents.addStylesheetCss(selectionCss(myColorRef.current), "hg-reader-select");
         } catch {
-          // 구버전 epub.js 호환: 실패해도 기본 렌더링엔 지장 없음
+          // 스타일을 못 넣어도 읽기는 된다
         }
-      });
-
-      await rendition.display(startCfi || undefined);
-
-      book.locations.generate(1600).catch(() => {
-        /* 위치 인덱싱 실패해도 읽기 자체엔 문제 없음 */
       });
 
       rendition.on("selected", (cfiRange: string, contents: any) => {
         const selection = contents.window.getSelection();
         const text = selection ? selection.toString() : "";
         if (!text.trim()) return;
-        const chapterHref = rendition.location?.start?.href ?? null;
-
         let rect: SelectionRect | null = null;
         try {
-          const range = selection.getRangeAt(0);
-          const r = range.getBoundingClientRect();
+          const r = selection.getRangeAt(0).getBoundingClientRect();
           const frame = contents.document?.defaultView?.frameElement as HTMLElement | undefined;
-          const frameRect = frame?.getBoundingClientRect();
-          rect = {
-            x: (frameRect?.left ?? 0) + r.left + r.width / 2,
-            y: (frameRect?.top ?? 0) + r.top,
-            width: r.width,
-            height: r.height,
-          };
+          const f = frame?.getBoundingClientRect();
+          rect = { x: (f?.left ?? 0) + r.left + r.width / 2, y: (f?.top ?? 0) + r.top, width: r.width, height: r.height };
         } catch {
           rect = null;
         }
-
-        onSelectionRef.current?.({ cfiRange, text, chapterHref, rect });
+        callbacks.current.onSelection?.({
+          cfiRange,
+          text,
+          chapterHref: rendition.location?.start?.href ?? null,
+          rect,
+          clear: () => {
+            try {
+              selection.removeAllRanges();
+            } catch {
+              // 무시
+            }
+          },
+        });
       });
 
       rendition.on("relocated", (location: any) => {
         const cfi = location?.end?.cfi;
-        const href = location?.start?.href ?? "";
         let percentage = 0;
         try {
-          percentage = book.locations.percentageFromCfi(cfi) ?? 0;
+          percentage = book.locations.length() ? book.locations.percentageFromCfi(cfi) ?? 0 : 0;
         } catch {
           percentage = 0;
         }
-        if (cfi) onLocationChangeRef.current?.(cfi, percentage, href);
-        restyleUnderlines.current();
+        if (cfi) callbacks.current.onLocationChange?.({ cfi, percentage, href: location?.start?.href ?? "" });
+        sync.current();
       });
+      rendition.on("rendered", () => sync.current());
+      rendition.on("keyup", keyHandler);
+      window.addEventListener("keyup", keyHandler);
 
-      rendition.on("rendered", () => restyleUnderlines.current());
-
-      const compareCfi = (a: string, b: string) => {
-        try {
-          return new EpubCFI().compare(a, b);
-        } catch {
-          return 0;
-        }
-      };
-
-      const goToCfi = (cfi: string) => {
-        rendition.display(cfi);
-      };
-
-      onReady?.({ compareCfi, goToCfi });
-    }
-
-    init();
+      await rendition.display(startCfi || undefined);
+      if (cancelled) return;
+      const nav = await book.loaded.navigation;
+      callbacks.current.onReady?.((nav?.toc ?? []).map((t: any) => ({ label: String(t.label).trim(), href: t.href })));
+      // 위치 색인은 첫 화면을 띄운 뒤에 만들어지므로, 다 만들어지면 지금 위치의 진행률을 다시 알린다.
+      book.locations
+        .generate(1000)
+        .then(() => {
+          if (cancelled) return;
+          const loc = rendition.currentLocation?.();
+          const cfi = loc?.end?.cfi;
+          if (cfi) {
+            const percentage = book.locations.percentageFromCfi(cfi) ?? 0;
+            callbacks.current.onLocationChange?.({ cfi, percentage, href: loc?.start?.href ?? "" });
+          }
+        })
+        .catch(() => {
+          // 위치 색인을 못 만들어도 읽기는 된다(진행률이 0으로 보일 뿐)
+        });
+    })();
 
     return () => {
       cancelled = true;
+      window.removeEventListener("keyup", keyHandler);
       try {
         renditionRef.current?.destroy();
-        bookRef.current?.destroy();
+        book?.destroy();
       } catch {
-        // ignore teardown errors
+        // 정리 중 오류는 무시
       }
-      addedHighlightIds.current.clear();
+      renditionRef.current = null;
+      drawn.current.clear();
     };
+    // startCfi는 처음 열 때만 쓴다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [epubUrl]);
+  }, [bookData]);
 
-  // 내 색이 바뀌면 이미 렌더된 페이지의 선택 색도 즉시 갱신한다.
+  useEffect(() => {
+    sync.current();
+  }, [marks]);
+
   useEffect(() => {
     const rendition = renditionRef.current;
     if (!rendition) return;
     try {
-      const list = typeof rendition.getContents === "function" ? rendition.getContents() : [];
-      list.forEach((c: any) => {
-        try {
-          c.addStylesheetCss(selectionCss(myColor), "haenggan-reader-select");
-        } catch {
-          // ignore
-        }
-      });
+      for (const c of rendition.getContents?.() ?? []) c.addStylesheetCss(selectionCss(myColor), "hg-reader-select");
     } catch {
-      // ignore
+      // 무시
     }
   }, [myColor]);
 
-  // 새로 "발견"된(잠금 해제된) 하이라이트를 뷰에 얹는다.
-  useEffect(() => {
-    const rendition = renditionRef.current;
-    if (!rendition) return;
+  return <div ref={viewerRef} className="epub-container h-full w-full" data-testid="reader" />;
+});
 
-    for (const h of visibleHighlights) {
-      if (addedHighlightIds.current.has(h.id)) continue;
-      try {
-        rendition.annotations.underline(
-          h.cfi_range,
-          { color: h.color, highlightId: h.id },
-          () => onHighlightClickRef.current?.(overlapGroupsRef.current[h.id] ?? [h.id]),
-          "exch-underline",
-          { "mix-blend-mode": "normal" }
-        );
-        addedHighlightIds.current.add(h.id);
-      } catch {
-        // 아직 스파인이 렌더되지 않은 구간일 수 있음 — 다음 relocate 때 자연히 재시도됨
-      }
-    }
-    restyleUnderlines.current();
-  }, [visibleHighlights]);
-
-  return <div ref={viewerRef} className="epub-container h-full w-full" />;
-}
+export default EpubReader;

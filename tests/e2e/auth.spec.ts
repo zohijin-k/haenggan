@@ -1,27 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { expectLayoutRules } from "./layout";
 
 const PASSWORD = "e2e-password-1";
 const uniqueEmail = (tag: string) => `e2e-${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
-
-// 화면 기준(docs/design.md 12절): 가로 스크롤 없음, 누를 수 있는 것은 44px 이상, 입력 글자 16px.
-async function expectLayoutRules(page: Page) {
-  const width = page.viewportSize()!.width;
-  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-  expect(scrollWidth, "가로 스크롤이 생기면 안 된다").toBeLessThanOrEqual(width);
-
-  const small = await page.evaluate(() =>
-    Array.from(document.querySelectorAll<HTMLElement>("button, input, a"))
-      .filter((el) => el.offsetParent !== null)
-      .map((el) => ({ text: (el.innerText || el.getAttribute("aria-label") || el.tagName).trim(), h: el.getBoundingClientRect().height }))
-      .filter((x) => x.h < 44)
-  );
-  expect(small, "높이 44px 미만인 버튼·입력·링크").toEqual([]);
-
-  const inputFonts = await page.evaluate(() =>
-    Array.from(document.querySelectorAll("input")).map((el) => parseFloat(getComputedStyle(el).fontSize))
-  );
-  for (const size of inputFonts) expect(size).toBeGreaterThanOrEqual(16);
-}
 
 test("로그인 전에는 로그인 화면으로 가고, 화면 기준을 지킨다", async ({ page }) => {
   await page.goto("/");

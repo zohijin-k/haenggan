@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import type { Highlight } from "@/lib/types";
+// 과제 범위에서는 EPUB만 지원해서 이 컴포넌트는 화면에 쓰이지 않는다(코드만 보존, README 제한사항).
+// 예전 Supabase 타입(lib/types.ts)을 지우면서 필요한 필드만 여기 남겼다.
+type Highlight = { id: string; cfi_range: string; color: string };
 import { withAlpha } from "@/lib/palette";
 import { loadPdfjs } from "@/lib/pdfjs";
 

@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 import "@fontsource/gaegu/300.css";
 import "@fontsource/gaegu/400.css";
 import "@fontsource/gaegu/700.css";
-// 메모(손글씨) 폰트 후보 — 사용자가 사이드바에서 고른다 (lib/notePrefs.ts).
+// 메모(손글씨) 글씨체 — 계정 설정으로 고른다. 목록은 lib/noteFonts.ts 한 곳(테스트가 이 import와 맞는지 검사).
 import "@fontsource/nanum-pen-script/400.css";
 import "@fontsource/gowun-dodum/400.css";
 // 본문/UI 폰트: Pretendard 가변 폰트 — 한글 전체 글립을 하나의 woff2 파일에
