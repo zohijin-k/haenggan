@@ -5,7 +5,7 @@ import { books, highlights, memberships, readingProgress, users } from "../db/sc
 import { ApiError } from "../http";
 import type { BookStorage } from "../storage";
 import { loadMember } from "./access";
-import { CfiError, isAdvance, isRevealedAt, parseCfi } from "../../lib/cfi";
+import { CfiError, comparePoints, isAdvance, isRevealedAt, parseCfi } from "../../lib/cfi";
 import { canWriteHighlights } from "../../lib/rules";
 import type { HighlightView, ProgressResult } from "../../lib/apiTypes";
 
@@ -59,10 +59,18 @@ export async function updateProgress(
     const prevCfi = prev?.furthestCfi ?? null;
     const prevPct = prev?.percentage ?? 0;
 
-    if (!isAdvance(cfi, prevCfi)) return { advanced: false, furthestCfi: prevCfi, percentage: prevPct };
-
-    // 진행률은 위치가 앞으로 갈 때만, 그리고 줄어들지 않게 저장한다(위치 색인 전에는 0이 올 수 있음).
     const percentage = Math.max(prevPct, Math.round(pct * 10000) / 10000);
+    if (!isAdvance(cfi, prevCfi)) {
+      // 위치는 그대로인데 진행률만 새로 계산된 경우(브라우저가 위치 색인을 뒤늦게 끝냄)에는 진행률만 올린다.
+      // 위치가 뒤로 간 경우는 아무것도 바꾸지 않는다.
+      if (prevCfi !== null && comparePoints(parseCfi(cfi).end, parseCfi(prevCfi).end) === 0 && percentage > prevPct) {
+        await tx.update(readingProgress).set({ percentage, updatedAt: new Date() }).where(eq(readingProgress.membershipId, membership.id));
+        return { advanced: false, furthestCfi: prevCfi, percentage };
+      }
+      return { advanced: false, furthestCfi: prevCfi, percentage: prevPct };
+    }
+
+    // 진행률은 줄어들지 않게 저장한다(위치 색인 전에는 0이 올 수 있음).
     await tx
       .insert(readingProgress)
       .values({ membershipId: membership.id, furthestCfi: cfi, percentage, updatedAt: new Date() })

@@ -70,6 +70,14 @@ describe("진행 위치는 서버에서 앞으로만 갱신한다", () => {
     expect(await body(await putProgress(a.cookie, code, at(3), 0))).toEqual({ advanced: true, furthestCfi: at(3), percentage: 0.4 });
   });
 
+  it("같은 위치에서 진행률만 새로 계산되면 진행률만 올리고, 뒤로 간 위치의 진행률은 무시한다", async () => {
+    const { a, code } = await readingGroup();
+    await putProgress(a.cookie, code, at(2), 0);
+    expect(await body(await putProgress(a.cookie, code, at(2), 0.3))).toEqual({ advanced: false, furthestCfi: at(2), percentage: 0.3 });
+    expect(await body(await putProgress(a.cookie, code, at(1), 0.9))).toEqual({ advanced: false, furthestCfi: at(2), percentage: 0.3 });
+    expect(await body(await putProgress(a.cookie, code, at(2), 0.1))).toEqual({ advanced: false, furthestCfi: at(2), percentage: 0.3 });
+  });
+
   it("같은 사람이 동시에 보내도 가장 먼 위치가 남는다", async () => {
     const { a, code } = await readingGroup();
     await Promise.all([1, 4, 2, 5, 3].map((s) => putProgress(a.cookie, code, at(s), s / 10)));
