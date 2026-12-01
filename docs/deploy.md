@@ -71,13 +71,13 @@ bash scripts/deploy.sh          # 처음 배포라면: bash scripts/deploy.sh --
 | 3 | `docker save \| gzip -1` (약 80MB) |
 | 4 | `scp`로 이미지와 `compose.prod.yaml` 전송 |
 | 5 | 서버: `docker load` → `.env`의 `APP_IMAGE_TAG` 갱신 → `docker compose -f compose.prod.yaml up -d --wait`(마이그레이션은 app 시작 때 적용) → 로그에서 "마이그레이션 적용 완료" 확인 → 컨테이너 안에서 `/api/health` → `deployments.log`에 기록 → 지금 것과 바로 전 이미지만 남기고 정리 |
-| 6 | 외부에서 `http://<호스트>:<APP_PORT>/api/health` 시도(실패해도 배포는 끝남. 7절 확인) |
+| 6 | 외부에서 `http://<호스트>:<APP_PORT>/api/health` 시도(실패해도 배포는 끝남. 7절 확인). JCloud처럼 밖의 포트가 서버 안 포트와 다르면(24025 → 80) 이 시도는 실패로 나오므로 밖의 포트로 직접 확인한다(10절) |
 
 - 커밋하지 않은 변경이 있으면 경고한다. 배포한 커밋은 서버 `~/haenggan/deployments.log`에 남는다(LMS에 적을 SHA).
 - `DRY_RUN=1 bash scripts/deploy.sh`는 실행할 명령만 보여 준다.
 - 2026-12-01 서버 없이 확인한 것: 문법 검사, DRY_RUN, 그리고 5단계 서버 스크립트를 Linux 컨테이너(docker:27-cli)에서
   실제로 세 번 연속 실행(불러오기·띄우기·마이그레이션·헬스체크·이전 이미지 하나만 남기기·메모리 제한 768MiB/384MiB·DB 포트 닫힘·시드).
-  실제 서버에서는 아직 실행하지 않았다.
+  같은 날 실제 JCloud 서버에 배포했다(10절).
 
 ## 5. 확인
 
@@ -153,9 +153,16 @@ docker images haenggan-app       # 서버: deploy.sh가 지금 것과 바로 전
 
 | 항목 | 값 |
 |---|---|
-| 날짜 | |
-| 배포 커밋 SHA | |
-| 접속 주소 | 제출 시 LMS에 기재 |
-| `uname -m` / 메모리 / 디스크 여유 | |
-| 다른 컴퓨터에서 접속 확인 | |
-| 문제와 해결 | |
+| 날짜 | 2026-12-01 (KST) |
+| 배포 커밋 SHA | `5a7e1eae3f97` (이미지 `haenggan-app:5a7e1eae3f97`) |
+| 접속 주소 | http://s.jedutools.io:24025 (서버 안 80 → 밖 24025). 테스트 계정은 LMS에 기재 |
+| 서버 | Ubuntu 24.04.5 LTS, 사용자 `ubuntu`, SSH는 밖 14025 → 서버 안 7777 |
+| `uname -m` / 메모리 / 디스크 여유 | 첫 접속: `x86_64` / 1961MB(스왑 없음) / `/` 8.7G 중 6.6G 여유. 배포 뒤: 사용 511MB, 스왑 1GB(사용 0) / 4.4G 여유(50%) |
+| 서버 준비 | `server-setup.sh`: Docker 29.10.1(compose 플러그인), 스왑 1GB, `ubuntu`를 docker 그룹에 추가 |
+| 서버 `.env` | `APP_PORT=80`, `COOKIE_SECURE=false`, `SEED_*`(로컬과 다른 비밀번호). `COOKIE_SECURE`는 `compose.prod.yaml`이 이미 `"false"`로 고정해 기록용이다 |
+| 배포 | `bash scripts/deploy.sh --seed`: `up --wait`로 secrets→db→app 순서로 healthy, "마이그레이션 적용 완료", 컨테이너 안 `/api/health` → `{"ok":true}`, 시드로 계정 두 개와 「봄·봄」 모임(READING) 생성 |
+| 서버 밖(Mac)에서 확인 | `GET /` 307(→ 로그인), `GET /login` 200, `GET /api/health` 200 `{"ok":true}`. 방장 로그인 200(`hg_session` 쿠키 HttpOnly, Secure 아님) → 예시 모임 → `/highlights`는 1개, 방장 자신의 구간 1 메모뿐이고 멤버의 구간 3 메모는 오지 않음. 대조로 멤버 로그인 시 구간 1(방장)·구간 3(자기) 2개 |
+| `docker stats --no-stream` | app 44.9MiB / 768MiB(5.9%), db 26.9MiB / 384MiB(7.0%), CPU 0–0.1% |
+| 서버 이미지 | `haenggan-app` 308MB(압축 82MB), `postgres:17-alpine` 424MB. 빌드 캐시 0(서버에서 빌드하지 않음) |
+| 재부팅 | `sudo systemctl reboot` 뒤 약 34초 만에 밖에서 `/api/health` 200. 부팅 시각 19:23:51, app·db 모두 `restart: unless-stopped`로 스스로 다시 뜨고 healthy, 스왑 유지, 방장 로그인과 메모(구간 1의 1개) 그대로 |
+| 문제와 해결 | `deploy.sh` 마지막 외부 확인이 `http://s.jedutools.io:80`(서버 안 `APP_PORT`)을 시도해 연결 실패로 나왔다. JCloud는 밖 24025를 안 80으로 넘기므로 정상이며, 밖의 포트 24025로 직접 확인했다 |

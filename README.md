@@ -5,7 +5,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 배포 주소 | 제출 시 LMS에 기재 |
+| 배포 주소 | http://s.jedutools.io:24025 |
 | 테스트 계정(방장·멤버) | 제출 시 LMS에 기재 |
 | 보고서 | 제출 시 추가 |
 | 설계 | [docs/design.md](docs/design.md) |
