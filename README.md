@@ -47,9 +47,32 @@ docker compose run --rm app npm run seed    # 예시 계정과 모임을 만들�
 - 새 모임을 만들 때는 저장소의 `seed/bombom.epub`을 올립니다.
 - 예시 모임을 처음 상태로 되돌리려면(완독 처리나 나가기를 해 본 뒤): `docker compose run --rm app npm run seed -- --reset`
 - 전부 지우고 다시 시작하려면(비밀번호를 잊었을 때도): `docker compose down -v` 후 위의 `up`과 `seed`를 다시 실행합니다.
-- 포트를 바꾸려면 `WEB_PORT=3001 DB_PORT=5433 docker compose up -d`처럼 실행합니다. 다른 환경변수는 [.env.example](.env.example)에 있습니다.
+- 환경변수는 모두 선택입니다. `WEB_PORT=3001 DB_PORT=5433 docker compose up -d`처럼 명령 앞에 붙이거나 `.env`에 적습니다([.env.example](.env.example)).
+  - `WEB_PORT`, `DB_PORT`: 웹·DB 포트(기본 3000, 5432)
+  - `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`: DB 계정(비우면 비밀번호를 무작위로 만듭니다)
+  - `SESSION_SECRET`: 로그인 쿠키 서명 키(비우면 무작위로 만듭니다)
+  - `COOKIE_SECURE`: HTTPS로 서비스할 때만 `true`
+  - `TRUST_PROXY`: 앞에 리버스 프록시가 있을 때만 `true`
+  - `SEED_HOST_EMAIL`, `SEED_HOST_PASSWORD`, `SEED_MEMBER_EMAIL`, `SEED_MEMBER_PASSWORD`: 시드 계정(비우면 위 계정과 무작위 비밀번호)
+  - `DATABASE_URL`, `UPLOAD_DIR`: 호스트에서 `npm run dev`로 개발할 때만 씁니다
 
-### 4. 시연 시나리오
+### 4. 테스트
+
+Node 22가 필요합니다(`.nvmrc`). 단위 테스트 외에는 Docker Desktop도 켜 둡니다.
+
+```bash
+nvm use && npm ci
+npx playwright install chromium            # E2E용 브라우저(처음 한 번)
+
+npm run typecheck && npm run lint          # 타입 검사, 린트
+npm test                                   # 단위 테스트
+npm run db:test:up && npm run test:int     # 통합 테스트(테스트 전용 DB 컨테이너를 띄움)
+npm run test:e2e                           # E2E(위의 docker compose up으로 띄운 http://127.0.0.1:3000 대상)
+```
+
+E2E의 시드 확인 테스트는 `.env`에 `SEED_*` 값이 있을 때만 실행됩니다. 결과: 단위 91개, 통합 111개, E2E 19개 통과(2개는 iPhone 전용이라 건너뜀).
+
+### 5. 시연 시나리오
 
 설치 후 아래 순서대로 따라 하면 됩니다. 배포 주소에서도 LMS 계정으로 똑같이 확인할 수 있습니다.
 
