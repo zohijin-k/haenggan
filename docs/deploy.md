@@ -14,6 +14,42 @@ JCloud 접속 정보를 받은 뒤 실제 수치(OS, CPU, 메모리, 포트)를 
 
 의존성은 모두 순수 JS(bcryptjs, pg)라 어느 방식이든 네이티브 모듈 문제는 없다.
 
+**빌드 메모리 실측 (2026-12-01, Mac Docker Desktop, linux/arm64 컨테이너, 8 CPU):**
+빌드 단계와 같은 의존성 이미지에서 `npm run build`를 메모리 상한을 바꿔 가며 실행했다(스왑 없음, `--memory-swap`=상한).
+
+| 컨테이너 메모리 상한 | 결과 | cgroup `memory.peak` | 시간 |
+|---|---|---|---|
+| 4GB | 성공 | 740MB | 80초 |
+| 1GB | 성공 | 623MB | 33초 |
+| 768MB | 성공 | 608MB | 31초 |
+| 512MB | **실패** (Next.js build worker SIGABRT, V8 메모리 부족) | - | - |
+
+- 프로세스별 RSS 합계는 약 1.3GB로 나오지만, 워커끼리 공유하는 페이지를 중복으로 센 값이라 실제 사용량은 cgroup 값이다.
+- 실행 중 메모리: web 약 39MB, db 약 31MB(가입 몇 건 상태).
+- 따라서 서버 빌드에는 **빌드 컨테이너에 줄 수 있는 메모리가 768MB 이상**, 여유를 두어 1GB 이상 필요하다.
+  OS·db와 함께 쓰면 서버 전체 메모리 2GB 이상을 권장하고, 그보다 작으면 스왑 2GB를 추가하거나 아래 예비안을 쓴다.
+
+### 1-1-1. 예비안: Mac에서 amd64 이미지를 만들어 옮기기
+
+서버 메모리가 부족해 서버 빌드가 실패하면 쓴다. 2026-12-01에 Mac(Apple Silicon)에서 확인:
+빌드 121초(QEMU 에뮬레이션), 이미지 81MB, `docker save | gzip` 결과 77MB, 에뮬레이션 실행 시 `process.arch`가 `x64`.
+
+```sh
+# Mac에서 (haenggan 디렉터리, 배포할 커밋이 체크아웃된 상태)
+df -h /                                   # 여유 공간 확인(빌드 캐시 포함 수 GB 필요)
+docker buildx build --platform linux/amd64 -t haenggan-web:amd64 --load .
+docker save haenggan-web:amd64 | gzip -1 > /tmp/haenggan-web-amd64.tar.gz
+scp /tmp/haenggan-web-amd64.tar.gz <user>@<jcloud-host>:~/
+
+# 서버에서
+docker load < ~/haenggan-web-amd64.tar.gz
+docker tag haenggan-web:amd64 haenggan-web:local     # compose.yaml의 web 이미지 이름
+docker compose up -d --no-build                      # 빌드 없이 받은 이미지로 실행
+```
+
+- 서버에는 이미지 말고도 `compose.yaml`, `.env`가 필요하다(소스 전달은 위 `git archive` 방법).
+- 서버가 이미 arm64면 `--platform linux/arm64`로 바꾼다(`uname -m`으로 확인).
+
 **소스 전달:** GitHub push는 별도 지시 전까지 하지 않으므로, 커밋된 상태를 그대로 묶어 보낸다.
 
 ```sh
@@ -74,7 +110,28 @@ curl -s http://127.0.0.1:${WEB_PORT}/api/auth/me    # {"error":{"code":"UNAUTHEN
 - 업로드 파일은 `uploads` 볼륨, DB는 `pgdata` 볼륨에 있다. `docker compose down`은 볼륨을 지우지 않는다.
   `down -v`는 데이터를 모두 지우므로 쓰지 않는다.
 
-## 5. 리허설 기록
+## 5. 디스크 관리
+
+빌드는 디스크를 많이 쓴다(2026-12-01 이 Mac에서 빌드 몇 번 만에 빌드 캐시 5.3GB). 디스크가 가득 차면
+Docker 내부 DB가 깨질 수 있어서(실제로 겪음, Docker Desktop 초기화가 필요했다) 큰 작업 전에는 여유 공간을 먼저 확인한다.
+
+```sh
+# 큰 작업(이미지 빌드, npm install, Playwright 브라우저 설치) 전에
+df -h /                      # 남은 공간. 10GB 미만이면 먼저 정리
+docker system df             # 이미지·컨테이너·볼륨·빌드 캐시가 차지하는 양
+
+# 빌드 후 정리 (실행 중인 컨테이너와 볼륨은 지우지 않는다)
+docker builder prune -f      # 빌드 캐시 전부. 다음 빌드는 처음부터 다시 받는다
+docker image prune -f        # 태그 없는(dangling) 이미지
+docker image rm haenggan-web:amd64   # 예비안으로 만든 이미지를 다 옮긴 뒤
+rm -f /tmp/haenggan-web-amd64.tar.gz /tmp/haenggan.tar.gz
+```
+
+- Mac의 Docker Desktop은 정리한 공간을 macOS에 바로 돌려주지 않는다(2026-12-01: Docker 안에서 5.26GB를 비웠지만 `df -h /`는 그대로). Docker 안의 여유는 `docker system df`로 본다.
+- `docker system prune -a --volumes`는 **볼륨(DB 데이터, 업로드 파일)까지 지우므로 쓰지 않는다.**
+- 서버에서는 배포 직후 `docker builder prune -f`와 `docker image prune -f`를 실행한다.
+
+## 6. 리허설 기록
 
 | 항목 | 값 |
 |---|---|
