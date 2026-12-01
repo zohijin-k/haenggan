@@ -18,9 +18,7 @@
     "db:test:up": "docker compose --profile test up -d --wait db-test",
     "db:test:down": "docker compose --profile test rm -sf db-test",
     "test:e2e": "playwright test",
-    "seed": "node --env-file-if-exists=.env scripts/run-seed.mjs",
-    "demo": "node scripts/record-demo.mjs",
-    "report": "node scripts/build-report.mjs"
+    "seed": "node --env-file-if-exists=.env scripts/run-seed.mjs"
   },
   "dependencies": {
     "@fontsource/gaegu": "^5.3.0",
@@ -49,9 +47,6 @@
     "esbuild": "0.28.2",
     "eslint": "8.57.1",
     "eslint-config-next": "14.2.35",
-    "ffmpeg-static": "5.3.0",
-    "marked": "18.4.0",
-    "mermaid": "12.4.0",
     "postcss": "^8.4.39",
     "tailwindcss": "^3.4.4",
     "typescript": "^5.5.3",
