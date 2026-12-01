@@ -1,0 +1,80 @@
+# 행간 배포 구성(JCloud: Ubuntu 24.04, CPU 2, 메모리 2GB). 서버에서는 빌드하지 않는다.
+# scripts/deploy.sh가 Mac에서 만든 이미지(haenggan-app:<커밋>)를 서버에 올리고 이 파일로 띄운다.
+#   APP_IMAGE_TAG=<커밋> docker compose -f compose.prod.yaml up -d --wait
+# 비밀값(DB 비밀번호, 세션 키)은 secrets 서비스가 서버에서 처음 한 번 만들어 볼륨에 둔다(저장소·전송 경로에 없음).
+# 서버의 .env(선택): APP_PORT, APP_IMAGE_TAG, TRUST_PROXY, SEED_* (docs/deploy.md)
+
+services:
+  secrets:
+    image: postgres:17-alpine
+    restart: "no"
+    entrypoint: ["sh", "-c", "eval \"$$INIT_SCRIPT\""]
+    environment:
+      INIT_SCRIPT: |
+        set -e
+        umask 022
+        gen() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+        [ -s /secrets/db_password ] || gen > /secrets/db_password
+        [ -s /secrets/session_secret ] || gen > /secrets/session_secret
+        echo "secrets ready"
+    volumes:
+      - secrets:/secrets
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    depends_on:
+      secrets:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_USER: haenggan
+      POSTGRES_DB: haenggan
+      POSTGRES_PASSWORD_FILE: /secrets/db_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - secrets:/secrets:ro
+    # 포트를 열지 않는다. app만 compose 내부 네트워크로 접근한다.
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U haenggan -d haenggan"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    image: ${APP_IMAGE:-haenggan-app}:${APP_IMAGE_TAG:-current}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_USER: haenggan
+      POSTGRES_DB: haenggan
+      DB_HOST: db
+      # HTTP로 서비스하므로 false. HTTPS(도메인+인증서)를 붙이면 true로 바꾼다.
+      COOKIE_SECURE: "false"
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      UPLOAD_DIR: /data/uploads
+      # 컨테이너 메모리 768MB 안에서 Node 힙이 넘치지 않게 한다.
+      NODE_OPTIONS: --max-old-space-size=512
+      SEED_HOST_EMAIL: ${SEED_HOST_EMAIL:-}
+      SEED_HOST_PASSWORD: ${SEED_HOST_PASSWORD:-}
+      SEED_MEMBER_EMAIL: ${SEED_MEMBER_EMAIL:-}
+      SEED_MEMBER_PASSWORD: ${SEED_MEMBER_PASSWORD:-}
+    volumes:
+      - uploads:/data/uploads
+      - secrets:/secrets:ro
+    ports:
+      - "${APP_PORT:-80}:3000"
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
+
+volumes:
+  pgdata:
+  uploads:
+  secrets:

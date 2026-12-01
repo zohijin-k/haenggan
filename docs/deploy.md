@@ -1,144 +1,161 @@
 # 행간 배포 (JCloud)
 
-로컬과 같은 `compose.yaml`로 JCloud 서버에 web + db를 띄운다. 이 문서는 12/4–5 리허설 전에 정한 추천안이며,
-JCloud 접속 정보를 받은 뒤 실제 수치(OS, CPU, 메모리, 포트)를 채워 넣는다.
+대상 서버: Ubuntu 24.04, CPU 2, 메모리 2GB, 디스크 10GB(여유 약 4GB), SSH `s.jedutools.io:<포트>`, 사용자 `ubuntu`, 키 파일 접속.
+아키텍처는 amd64로 가정하고 첫 접속 때 `uname -m`으로 확인한다(`deploy.sh`가 매번 확인해 맞춘다).
 
-## 1. 결정 사항
+## 1. 구조
 
-### 1-1. amd64 빌드: 서버에서 직접 빌드 (추천)
+```
+Mac                                         JCloud 서버 (~/haenggan)
+───                                         ─────────────────────────
+docker buildx build --platform linux/amd64  compose.prod.yaml
+docker save | gzip ── scp ──────────────▶   docker load
+                                            ├─ secrets (한 번 실행: DB 비밀번호·세션 키를 볼륨에 만듦)
+                                            ├─ db   postgres:17-alpine, 메모리 384m, 포트 안 엶
+                                            └─ app  haenggan-app:<커밋>, 메모리 768m, APP_PORT(기본 80) → 3000
+                                               시작할 때 마이그레이션 적용, /api/health로 상태 확인
+```
 
-| 방식 | 장점 | 단점 |
-|---|---|---|
-| **서버에서 `docker compose up -d --build`** | 로컬과 같은 명령, 아키텍처 변환 없음, 레지스트리 불필요 | 서버 메모리 2GB 이상 필요(부족하면 스왑 추가), 서버에 소스가 있어야 함 |
-| Mac에서 `docker buildx build --platform linux/amd64` 후 `docker save \| ssh docker load` | 서버는 실행만 함 | arm64 Mac에서 QEMU 에뮬레이션이라 Next 빌드가 느리고 메모리를 많이 씀, 이미지(수백 MB)를 매번 전송 |
+- **서버에서는 빌드하지 않는다.** 빌드는 컨테이너 메모리 600–740MB(512MB에서는 실패)와 수 GB의 빌드 캐시가 필요해
+  메모리 2GB·디스크 여유 4GB 서버에는 맞지 않는다. 실측은 9절.
+- 비밀값은 저장소에도, 전송 경로에도 없다. 서버에서 처음 뜰 때 `secrets` 서비스가 만든다.
+- HTTP로 서비스하므로 `COOKIE_SECURE=false`(HTTPS가 아니면 `Secure` 쿠키가 저장되지 않아 로그인이 안 된다).
 
-의존성은 모두 순수 JS(bcryptjs, pg)라 어느 방식이든 네이티브 모듈 문제는 없다.
+## 2. 처음 한 번: 서버 준비
 
-**빌드 메모리 실측 (2026-12-01, Mac Docker Desktop, linux/arm64 컨테이너, 8 CPU):**
-빌드 단계와 같은 의존성 이미지에서 `npm run build`를 메모리 상한을 바꿔 가며 실행했다(스왑 없음, `--memory-swap`=상한).
+```sh
+chmod 600 <키 파일>
+ssh -i <키 파일> -p <포트> ubuntu@s.jedutools.io 'uname -m; df -h /; free -h'
+scp -i <키 파일> -P <포트> scripts/server-setup.sh ubuntu@s.jedutools.io:~/
+ssh -i <키 파일> -p <포트> ubuntu@s.jedutools.io 'bash ~/server-setup.sh'
+```
+
+`server-setup.sh`가 하는 일(여러 번 실행해도 안전): Docker 설치(공식 apt 저장소, compose 플러그인 포함),
+스왑 1GB(`/swapfile`), `ubuntu` 사용자를 `docker` 그룹에 추가, `~/haenggan` 폴더 만들기.
+docker 그룹은 **다시 접속해야** 적용된다.
+
+## 3. 처음 한 번: 서버의 `.env`
+
+서버의 `~/haenggan/.env`에 필요한 값만 둔다. 이 파일은 서버에만 있다.
+
+```sh
+ssh -i <키 파일> -p <포트> ubuntu@s.jedutools.io
+cat > ~/haenggan/.env <<'EOF'
+APP_PORT=80
+SEED_HOST_EMAIL=<방장 테스트 계정 이메일>
+SEED_HOST_PASSWORD=<8자 이상>
+SEED_MEMBER_EMAIL=<멤버 테스트 계정 이메일>
+SEED_MEMBER_PASSWORD=<8자 이상>
+EOF
+chmod 600 ~/haenggan/.env
+```
+
+| 키 | 뜻 |
+|---|---|
+| `APP_PORT` | 외부에서 웹에 접속할 포트. 외부 접속 방법이 정해지면 그 포트로 바꾼다(기본 80) |
+| `APP_IMAGE_TAG` | 지금 띄운 이미지 태그(커밋). `deploy.sh`가 쓴다 |
+| `TRUST_PROXY` | 앞에 리버스 프록시가 있을 때만 `true` |
+| `SEED_*` | 예시 데이터의 테스트 계정 |
+
+## 4. 배포 (Mac에서)
+
+```sh
+export JCLOUD_HOST=s.jedutools.io JCLOUD_PORT=<포트> JCLOUD_KEY=<키 파일 경로>
+bash scripts/deploy.sh          # 처음 배포라면: bash scripts/deploy.sh --seed
+```
+
+| 단계 | 하는 일 |
+|---|---|
+| 1 | 서버 `uname -m`으로 플랫폼 결정, 서버 디스크·메모리·Docker 확인 |
+| 2 | `docker buildx build --platform linux/amd64 -t haenggan-app:<커밋> --load .` |
+| 3 | `docker save \| gzip -1` (약 80MB) |
+| 4 | `scp`로 이미지와 `compose.prod.yaml` 전송 |
+| 5 | 서버: `docker load` → `.env`의 `APP_IMAGE_TAG` 갱신 → `docker compose -f compose.prod.yaml up -d --wait`(마이그레이션은 app 시작 때 적용) → 로그에서 "마이그레이션 적용 완료" 확인 → 컨테이너 안에서 `/api/health` → `deployments.log`에 기록 → 지금 것과 바로 전 이미지만 남기고 정리 |
+| 6 | 외부에서 `http://<호스트>:<APP_PORT>/api/health` 시도(실패해도 배포는 끝남. 7절 확인) |
+
+- 커밋하지 않은 변경이 있으면 경고한다. 배포한 커밋은 서버 `~/haenggan/deployments.log`에 남는다(LMS에 적을 SHA).
+- `DRY_RUN=1 bash scripts/deploy.sh`는 실행할 명령만 보여 준다.
+- 2026-12-01 서버 없이 확인한 것: 문법 검사, DRY_RUN, 그리고 5단계 서버 스크립트를 Linux 컨테이너(docker:27-cli)에서
+  실제로 세 번 연속 실행(불러오기·띄우기·마이그레이션·헬스체크·이전 이미지 하나만 남기기·메모리 제한 768MiB/384MiB·DB 포트 닫힘·시드).
+  실제 서버에서는 아직 실행하지 않았다.
+
+## 5. 확인
+
+1. 다른 컴퓨터 브라우저에서 `http://s.jedutools.io:<APP_PORT>/` → 로그인 화면
+2. 시드 방장 계정으로 로그인 → 예시 모임 → 구간 1에는 내 메모, 멤버의 구간 3 메모는 안 보임 → 목차에서 구간 3 → 나타남
+3. 개발자 도구 Network에서 API가 `localhost`가 아닌 배포 주소로 가는지(모든 API는 같은 출처의 `/api/...`)
+
+## 6. 운영
+
+```sh
+cd ~/haenggan
+docker compose -f compose.prod.yaml ps
+docker compose -f compose.prod.yaml logs -f app
+docker compose -f compose.prod.yaml run --rm app npm run seed -- --reset   # 예시 모임을 처음 상태로
+docker compose -f compose.prod.yaml exec db pg_dump -U haenggan haenggan > backup.sql
+```
+
+**되돌리기:** `deployments.log`에서 바로 전 태그를 보고 `.env`의 `APP_IMAGE_TAG`를 그 값으로 바꾼 뒤
+`docker compose -f compose.prod.yaml up -d --wait`. 바로 전 이미지 하나는 서버에 남아 있다.
+
+`docker compose down`은 볼륨을 지우지 않는다. `down -v`는 DB·업로드·비밀값을 모두 지우므로 쓰지 않는다.
+
+## 7. 문제가 생겼을 때
+
+| 증상 | 확인할 것 |
+|---|---|
+| `ssh`가 거절됨 | 키 파일 권한 `chmod 600`, 포트(`-p`, scp는 `-P`), 사용자 `ubuntu` |
+| 서버에서 `permission denied ... docker.sock` | `server-setup.sh` 뒤 다시 접속했는지(`id -nG`에 docker) |
+| Mac에서 빌드 실패 | `df -h /`(여유 10GB 이상), Docker Desktop 실행 여부, `docker buildx ls`에 linux/amd64 |
+| `docker load`가 `no space left on device` | 서버 `df -h /`, `docker system df`, 8절 정리 명령. 이미지 압축 파일은 불러온 뒤 바로 지운다 |
+| `up --wait`가 실패 | `docker compose -f compose.prod.yaml logs db app`. 마이그레이션 실패면 app이 바로 끝난다(로그에 "마이그레이션 실패"). 메모리 부족이면 `docker inspect haenggan-app-1 --format '{{.State.OOMKilled}}'` |
+| 서버 안에서는 되는데 밖에서 안 열림 | `APP_PORT`가 JCloud에서 밖으로 열린 포트인지, `sudo ufw status`, `ss -ltnp \| grep <포트>`. 80이 막혀 있으면 열린 포트로 `APP_PORT`를 바꾸고 `up -d` |
+| 로그인하면 바로 다시 로그인 화면 | HTTP인데 `COOKIE_SECURE=true`가 아닌지(compose.prod.yaml은 false) |
+| 로그인이 "잠시 후 다시 시도해 주세요." | 같은 이메일로 15분에 10번을 넘겼다. 15분 기다리거나 app 재시작(횟수는 메모리에만 있음) |
+| 메모가 안 보임 | 정상일 수 있다: 그 사람의 진행 위치보다 뒤의 메모는 서버가 내려주지 않는다 |
+
+## 8. 디스크 관리
+
+서버 여유는 약 4GB다. 대략: app 이미지 약 300MB(압축 해제), postgres:17-alpine 약 280MB, 전송 파일 약 80MB(불러온 뒤 삭제).
+
+```sh
+# 큰 작업 전에 (Mac·서버 모두)
+df -h /
+docker system df
+
+# 정리 (실행 중인 컨테이너와 볼륨은 지우지 않는다)
+docker image prune -f            # 태그 없는 이미지
+docker builder prune -f          # 빌드 캐시(Mac). 2026-12-01 이 Mac에서 빌드 몇 번 만에 5.3GB가 쌓였다
+docker images haenggan-app       # 서버: deploy.sh가 지금 것과 바로 전 것만 남긴다
+```
+
+- `docker system prune -a --volumes`는 **볼륨(DB 데이터, 업로드 파일, 비밀값)까지 지우므로 쓰지 않는다.**
+- 디스크가 가득 차면 Docker 내부 DB가 깨질 수 있다(2026-12-01 Mac에서 실제로 겪었고 Docker Desktop 초기화가 필요했다).
+- Mac의 Docker Desktop은 비운 공간을 macOS에 바로 돌려주지 않는다. Docker 안의 여유는 `docker system df`로 본다.
+
+## 9. 측정값
+
+**Next.js 빌드 메모리 (2026-12-01, Mac Docker Desktop, linux/arm64 컨테이너, 8 CPU, 스왑 없음):**
 
 | 컨테이너 메모리 상한 | 결과 | cgroup `memory.peak` | 시간 |
 |---|---|---|---|
 | 4GB | 성공 | 740MB | 80초 |
 | 1GB | 성공 | 623MB | 33초 |
 | 768MB | 성공 | 608MB | 31초 |
-| 512MB | **실패** (Next.js build worker SIGABRT, V8 메모리 부족) | - | - |
+| 512MB | **실패**(build worker SIGABRT) | - | - |
 
-- 프로세스별 RSS 합계는 약 1.3GB로 나오지만, 워커끼리 공유하는 페이지를 중복으로 센 값이라 실제 사용량은 cgroup 값이다.
-- 실행 중 메모리: web 약 39MB, db 약 31MB(가입 몇 건 상태).
-- 따라서 서버 빌드에는 **빌드 컨테이너에 줄 수 있는 메모리가 768MB 이상**, 여유를 두어 1GB 이상 필요하다.
-  OS·db와 함께 쓰면 서버 전체 메모리 2GB 이상을 권장하고, 그보다 작으면 스왑 2GB를 추가하거나 아래 예비안을 쓴다.
+프로세스별 RSS 합계(약 1.3GB)는 워커가 공유하는 페이지를 중복으로 센 값이라 실제 사용량은 cgroup 값이다.
+실행 중 메모리는 app 약 40MB, db 약 30MB(예시 데이터 수준).
 
-### 1-1-1. 예비안: Mac에서 amd64 이미지를 만들어 옮기기
+**amd64 이미지 (Apple Silicon에서 buildx, QEMU 에뮬레이션):** 빌드 121초, `docker save | gzip -1` 77MB, 에뮬레이션 실행 시 `process.arch`는 `x64`.
 
-서버 메모리가 부족해 서버 빌드가 실패하면 쓴다. 2026-12-01에 Mac(Apple Silicon)에서 확인:
-빌드 121초(QEMU 에뮬레이션), 이미지 81MB, `docker save | gzip` 결과 77MB, 에뮬레이션 실행 시 `process.arch`가 `x64`.
-
-```sh
-# Mac에서 (haenggan 디렉터리, 배포할 커밋이 체크아웃된 상태)
-df -h /                                   # 여유 공간 확인(빌드 캐시 포함 수 GB 필요)
-docker buildx build --platform linux/amd64 -t haenggan-web:amd64 --load .
-docker save haenggan-web:amd64 | gzip -1 > /tmp/haenggan-web-amd64.tar.gz
-scp /tmp/haenggan-web-amd64.tar.gz <user>@<jcloud-host>:~/
-
-# 서버에서
-docker load < ~/haenggan-web-amd64.tar.gz
-docker tag haenggan-web:amd64 haenggan-web:local     # compose.yaml의 web 이미지 이름
-docker compose up -d --no-build                      # 빌드 없이 받은 이미지로 실행
-```
-
-- 서버에는 이미지 말고도 `compose.yaml`, `.env`가 필요하다(소스 전달은 위 `git archive` 방법).
-- 서버가 이미 arm64면 `--platform linux/arm64`로 바꾼다(`uname -m`으로 확인).
-
-**소스 전달:** GitHub push는 별도 지시 전까지 하지 않으므로, 커밋된 상태를 그대로 묶어 보낸다.
-
-```sh
-# Mac에서: 지금 커밋을 tar로 묶어 서버로 보낸다(.env, node_modules, 업로드 파일은 들어가지 않음).
-git archive --format=tar.gz -o /tmp/haenggan.tar.gz HEAD
-scp /tmp/haenggan.tar.gz <user>@<jcloud-host>:~/
-# 서버에서
-mkdir -p ~/haenggan && tar -xzf ~/haenggan.tar.gz -C ~/haenggan
-```
-
-push가 허용된 뒤에는 서버에서 `git clone` / `git pull`로 바꾼다. 어느 쪽이든 배포한 커밋 SHA를 기록한다
-(`git archive`로 보낼 때는 Mac에서 `git rev-parse HEAD`).
-
-### 1-2. `COOKIE_SECURE`
-
-| JCloud 접속 주소 | `COOKIE_SECURE` | 이유 |
-|---|---|---|
-| `http://<IP>:<포트>` (HTTP만) | `false` | `Secure` 쿠키는 HTTP에서 저장되지 않아 로그인이 안 된다 |
-| `https://<도메인>` (HTTPS) | `true` | 쿠키가 암호화된 연결로만 오간다 |
-
-- HTTP로 리허설할 때도 쿠키는 httpOnly·SameSite=Lax·서명이 유지된다. 다만 네트워크 구간에서 쿠키가 평문으로 보일 수 있어,
-  보고서의 제한사항에 적는다.
-- 도메인을 쓸 수 있고 80/443이 열리면 compose에 Caddy(자동 HTTPS)를 추가하고 `true`로 바꾸는 것을 추천한다.
-  도메인이 없으면 Let's Encrypt 인증서를 받을 수 없으므로 HTTP로 간다.
-- `scripts/setup-env.sh --https`로 `.env`를 만들면 `true`, 옵션 없이 만들면 `false`가 들어간다.
-
-## 2. 서버 준비 (한 번만)
-
-1. Docker Engine과 compose 플러그인 설치 확인: `docker version`, `docker compose version`
-2. 메모리 확인: `free -h`. 2GB 미만이면 빌드 전에 스왑 2GB를 추가한다.
-3. 방화벽/보안그룹에서 웹 포트(`WEB_PORT`, 기본 3000)만 연다. DB 포트는 열지 않는다(compose가 127.0.0.1에만 묶음).
-4. 소스를 받은 디렉터리에서 `.env` 생성: `sh scripts/setup-env.sh` (HTTPS면 `--https`)
-   - `WEB_PORT`를 JCloud에서 열린 포트로 바꾼다.
-   - `.env`는 서버에만 있고 저장소에는 없다.
-
-## 3. 배포·확인
-
-```sh
-docker compose up -d --build
-docker compose ps                       # web, db 모두 running / db healthy
-docker compose logs web | grep 마이그레이션   # "[행간] DB 마이그레이션 적용 완료"
-curl -s http://127.0.0.1:${WEB_PORT}/api/auth/me    # {"error":{"code":"UNAUTHENTICATED",...}}
-```
-
-다른 컴퓨터(서버 밖)의 브라우저에서 확인한다.
-
-1. `http://<JCloud 주소>:<포트>/` → 로그인 화면으로 이동
-2. 회원가입 → 내 서재 → 글씨체 변경 → 새로고침 후에도 유지
-3. 로그아웃 → 다시 로그인
-4. 개발자 도구 Network 탭에서 API 요청이 `localhost`가 아니라 JCloud 주소로 가는지 확인
-   (모든 API 호출은 같은 출처의 상대 경로 `/api/...`라서 배포 주소를 그대로 쓴다)
-
-## 4. 운영
-
-- 새 버전 반영: 소스를 다시 받은 뒤 `docker compose up -d --build`. 마이그레이션은 web이 시작할 때 자동으로 적용된다.
-- 로그: `docker compose logs -f web`
-- DB 백업: `docker compose exec db pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" > backup.sql`
-- 업로드 파일은 `uploads` 볼륨, DB는 `pgdata` 볼륨에 있다. `docker compose down`은 볼륨을 지우지 않는다.
-  `down -v`는 데이터를 모두 지우므로 쓰지 않는다.
-
-## 5. 디스크 관리
-
-빌드는 디스크를 많이 쓴다(2026-12-01 이 Mac에서 빌드 몇 번 만에 빌드 캐시 5.3GB). 디스크가 가득 차면
-Docker 내부 DB가 깨질 수 있어서(실제로 겪음, Docker Desktop 초기화가 필요했다) 큰 작업 전에는 여유 공간을 먼저 확인한다.
-
-```sh
-# 큰 작업(이미지 빌드, npm install, Playwright 브라우저 설치) 전에
-df -h /                      # 남은 공간. 10GB 미만이면 먼저 정리
-docker system df             # 이미지·컨테이너·볼륨·빌드 캐시가 차지하는 양
-
-# 빌드 후 정리 (실행 중인 컨테이너와 볼륨은 지우지 않는다)
-docker builder prune -f      # 빌드 캐시 전부. 다음 빌드는 처음부터 다시 받는다
-docker image prune -f        # 태그 없는(dangling) 이미지
-docker image rm haenggan-web:amd64   # 예비안으로 만든 이미지를 다 옮긴 뒤
-rm -f /tmp/haenggan-web-amd64.tar.gz /tmp/haenggan.tar.gz
-```
-
-- Mac의 Docker Desktop은 정리한 공간을 macOS에 바로 돌려주지 않는다(2026-12-01: Docker 안에서 5.26GB를 비웠지만 `df -h /`는 그대로). Docker 안의 여유는 `docker system df`로 본다.
-- `docker system prune -a --volumes`는 **볼륨(DB 데이터, 업로드 파일)까지 지우므로 쓰지 않는다.**
-- 서버에서는 배포 직후 `docker builder prune -f`와 `docker image prune -f`를 실행한다.
-
-## 6. 리허설 기록
+## 10. 배포 기록
 
 | 항목 | 값 |
 |---|---|
 | 날짜 | |
 | 배포 커밋 SHA | |
-| JCloud 주소 | |
-| OS / CPU / 메모리 | |
-| `COOKIE_SECURE` | |
-| 다른 컴퓨터 접속 확인 | |
+| 접속 주소 | 제출 시 LMS에 기재 |
+| `uname -m` / 메모리 / 디스크 여유 | |
+| 다른 컴퓨터에서 접속 확인 | |
 | 문제와 해결 | |
