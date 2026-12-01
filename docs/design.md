@@ -249,3 +249,17 @@ RECRUITING ──[읽기 시작 · 방장]──▶ READING ──[완독 처리
   - 예전 읽기 화면에는 쪽 넘김이 없어서 이전/다음 버튼, 방향키, 목차를 추가했다.
   - 책 파일은 epub.js에 URL 대신 받은 바이트(ArrayBuffer)를 넘긴다(확장자 없는 API 주소를 폴더로 오해하는 문제를 피함).
   - 화면은 서버가 거른 목록을 받고, 그릴 때 `isRevealedAt`으로 한 번 더 확인한다. 비교 오류는 숨김.
+- 2026-12-01 R3에서 정한 것:
+  - 로그인·회원가입 횟수 제한: (IP, 이메일)마다 15분에 10회, 넘으면 429. `X-Forwarded-For`는 `TRUST_PROXY=true`일 때만 믿는다
+    (Next standalone은 이 헤더가 없을 때만 소켓 주소로 채워서, 프록시가 없으면 위조 가능). 기본값에서는 사실상 이메일별로 센다.
+  - compose 서비스 이름을 `web`에서 `app`으로 바꿨다. `secrets` 서비스가 DB 비밀번호와 세션 키를 처음 한 번 만들어 볼륨에 두고
+    (`.env`가 있으면 그 값), app 진입점이 그 파일에서 `DATABASE_URL`·`SESSION_SECRET`을 만든다. `docker compose up` 한 줄로 뜬다.
+  - `/api/health`(DB까지 확인)를 두고 compose healthcheck와 배포 스크립트가 쓴다.
+  - 예시 데이터는 `npm run seed`(이미지에는 esbuild로 묶은 `dist/seed.cjs`). 같은 계정·모임을 다시 만들지 않고,
+    `--reset`은 예시 모임을 처음 상태로 다시 만든다(진행 위치가 앞으로만 가서).
+  - 읽기 화면: epub.js 작업 대기열이 작업마다 animation frame을 기다려 프레임이 느린 환경에서 첫 쪽이 늦었다(1fps에서 4.2초).
+    `lib/epubQueueTick.ts`가 Queue의 tick을 "다음 프레임과 50ms 중 먼저"로 바꾼다(라이브러리 파일은 고치지 않음).
+  - 밑줄 그룹에 `stroke: none`을 줘서 marks-pane의 클릭 영역 사각형 테두리를 없앴다.
+  - 상태 배지는 읽기 화면 머리에만 둔다. 서재·참가 화면·모임 패널은 글자로 상태를 보인다.
+  - 배포: `compose.prod.yaml`(메모리 app 768m, db 384m, DB 포트 안 엶), `scripts/server-setup.sh`, `scripts/deploy.sh`
+    (Mac에서 buildx → save → scp → load, 서버에서 빌드하지 않음). 자세한 것은 `docs/deploy.md`.
