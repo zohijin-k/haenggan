@@ -5,7 +5,8 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     public readonly code: string,
-    message: string
+    message: string,
+    public readonly headers: Record<string, string> = {}
   ) {
     super(message);
   }
@@ -19,7 +20,7 @@ export function json(data: unknown, init: ResponseInit = {}): Response {
 }
 
 export function errorResponse(err: ApiError): Response {
-  return json({ error: { code: err.code, message: err.message } }, { status: err.status });
+  return json({ error: { code: err.code, message: err.message } }, { status: err.status, headers: err.headers });
 }
 
 export const unauthorized = () => new ApiError(401, "UNAUTHENTICATED", "로그인이 필요해요.");

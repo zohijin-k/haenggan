@@ -34,7 +34,10 @@ beforeAll(async () => {
   await runMigrations();
 });
 
+const { resetRateLimits } = await import("@/server/rateLimit");
+
 beforeEach(async () => {
+  resetRateLimits();
   await getDb().execute(
     sql`truncate users, auth_sessions, books, groups, memberships, highlights, reading_progress restart identity cascade`
   );
