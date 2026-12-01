@@ -1,4 +1,13 @@
+import { existsSync, readFileSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
+
+// 시드 계정 값(SEED_*)을 .env에서 읽는다. 이미 환경변수로 준 값이 우선이다.
+if (existsSync(".env")) {
+  for (const line of readFileSync(".env", "utf8").split("\n")) {
+    const m = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim());
+    if (m && m[1].startsWith("SEED_") && process.env[m[1]] === undefined) process.env[m[1]] = m[2];
+  }
+}
 
 // E2E는 실제로 띄운 서버(기본: docker compose의 web, http://127.0.0.1:3000)를 대상으로 한다.
 //   docker compose up -d --build --wait && npm run test:e2e

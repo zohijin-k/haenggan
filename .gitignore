@@ -11,3 +11,5 @@ out
 # 테스트 결과물
 /test-results
 /playwright-report
+/dist
+/docs/demo

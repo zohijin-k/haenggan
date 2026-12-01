@@ -9,3 +9,5 @@ test-results
 playwright-report
 *.tsbuildinfo
 .DS_Store
+dist
+docs/demo

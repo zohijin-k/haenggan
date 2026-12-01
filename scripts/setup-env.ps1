@@ -30,7 +30,12 @@ $lines = @(
   "COOKIE_SECURE=$cookieSecure",
   "WEB_PORT=3000",
   "DB_PORT=$dbPort",
-  "UPLOAD_DIR=./data/uploads"
+  "UPLOAD_DIR=./data/uploads",
+  "TRUST_PROXY=false",
+  "SEED_HOST_EMAIL=host@haenggan.test",
+  "SEED_HOST_PASSWORD=$(New-RandomHex 8)",
+  "SEED_MEMBER_EMAIL=member@haenggan.test",
+  "SEED_MEMBER_PASSWORD=$(New-RandomHex 8)"
 )
 # BOM 없는 UTF-8로 써야 docker compose가 첫 줄을 제대로 읽는다.
 [System.IO.File]::WriteAllLines((Join-Path (Get-Location) ".env"), $lines, (New-Object System.Text.UTF8Encoding $false))

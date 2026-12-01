@@ -29,6 +29,11 @@ COOKIE_SECURE=${COOKIE_SECURE}
 WEB_PORT=3000
 DB_PORT=${DB_PORT}
 UPLOAD_DIR=./data/uploads
+TRUST_PROXY=false
+SEED_HOST_EMAIL=host@haenggan.test
+SEED_HOST_PASSWORD=$(rand_hex 8)
+SEED_MEMBER_EMAIL=member@haenggan.test
+SEED_MEMBER_PASSWORD=$(rand_hex 8)
 ENV
 
-echo ".env를 만들었어요 (COOKIE_SECURE=${COOKIE_SECURE})."
+echo ".env를 만들었어요 (COOKIE_SECURE=${COOKIE_SECURE}). 예시 계정은 .env의 SEED_* 값이에요."
