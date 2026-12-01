@@ -202,6 +202,7 @@ RECRUITING ──[읽기 시작 · 방장]──▶ READING ──[완독 처리
 - 업로드는 named volume, DB도 named volume.
 - 환경변수는 `.env.example`에 키 이름과 설명만 두고, `scripts/setup-env.sh`·`scripts/setup-env.ps1`로 `.env`를 만든다.
 - JCloud 배포 방식과 `COOKIE_SECURE` 판단은 `docs/deploy.md`에 정리한다.
+- 웹 이미지는 `Dockerfile`의 다단계 빌드(standalone 출력, `node:22-alpine`, root가 아닌 사용자)로 만든다.
 
 ## 14. 일정
 
@@ -220,3 +221,10 @@ RECRUITING ──[읽기 시작 · 방장]──▶ READING ──[완독 처리
 
 - 2026-12-01 R0 확정. 나가기는 멤버십 삭제 + 익명 밑줄(사용자 결정). 메모 글씨체를 계정 설정으로(사용자 결정).
   "나간 멤버" 글자색은 대비 4.5:1 이상인 별도 상수. JCloud 리허설을 12/4–5로 당김.
+- 2026-12-01 R1 구현 중 정한 것:
+  - 마이그레이션은 `instrumentation.ts`(Node 런타임에서만 `instrumentation.node.ts`)가 서버 시작 때 적용하고, 실패하면 프로세스를 끝낸다.
+  - 회원가입은 계정과 첫 세션을 한 트랜잭션에서 만든다.
+  - `BCRYPT_COST`(기본 12, 4~15) 환경변수를 둔다. 통합 테스트만 4로 낮춘다.
+  - 통합 테스트 DB(`db-test`)는 로컬 loopback·tmpfs 전용이라 고정 계정(haenggan_test)을 compose에 둔다. 실제 비밀값이 아니다.
+    테스트 준비 코드는 접속 대상이 로컬의 `*test*` DB가 아니면 시작하지 않는다.
+  - 배포 방식과 `COOKIE_SECURE` 판단은 `docs/deploy.md`.
