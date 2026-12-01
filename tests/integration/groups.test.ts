@@ -90,7 +90,7 @@ describe("모임 만들기", () => {
     ["팔레트 밖의 색", { color: "#000000" }, 400, "COLOR_INVALID"],
   ])("잘못된 입력은 거절하고 아무것도 남기지 않는다: %s", async (_, opts, status, code) => {
     const host = await signupAs("host@example.com");
-    const { nickname = "방장", color = COLORS[0], data = BOMBOM } = opts as Record<string, never>;
+    const { nickname = "방장", color = COLORS[0], data = BOMBOM } = opts as { nickname?: string; color?: string; data?: Uint8Array };
     const res = await groupsPOST(
       formRequest("/api/groups", multipart({ nickname, color, name: "x" }, { name: "b.epub", data }), host.cookie)
     );
