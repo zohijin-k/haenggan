@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ColorPicker from "./ColorPicker";
 import { api, errorMessage } from "@/lib/api";
 import { MEMBER_PALETTE } from "@/lib/palette";
@@ -11,6 +11,14 @@ export default function JoinForm({ code, takenColors }: { code: string; takenCol
   const [color, setColor] = useState<string | null>(MEMBER_PALETTE.find((c) => !takenColors.includes(c.hex))?.hex ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const nicknameRef = useRef<HTMLInputElement>(null);
+
+  // 화면이 뜨고 스크립트가 붙기 전에 입력한 닉네임은 상태에 들어오지 않는다(느린 휴대폰에서 생길 수 있음).
+  // 붙은 직후 칸에 남아 있는 값을 상태로 가져와, 보이는 값과 보내는 값이 같게 한다.
+  useEffect(() => {
+    const typed = nicknameRef.current?.value;
+    if (typed) setNickname(typed);
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -45,6 +53,7 @@ export default function JoinForm({ code, takenColors }: { code: string; takenCol
         </label>
         <input
           id="nickname"
+          ref={nicknameRef}
           value={nickname}
           maxLength={12}
           onChange={(e) => setNickname(e.target.value)}
