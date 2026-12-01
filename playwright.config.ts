@@ -16,5 +16,7 @@ export default defineConfig({
   projects: [
     { name: "mobile-390", use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 }, isMobile: false } },
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
+    // 휴대폰 터치(길게 눌러 선택). 설치한 브라우저가 Chromium뿐이라 iPhone 설정을 Chromium으로 흉내 낸다.
+    { name: "iphone", testMatch: /mobile-touch\.spec\.ts/, use: { ...devices["iPhone 14"], browserName: "chromium" } },
   ],
 });
