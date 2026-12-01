@@ -27,6 +27,7 @@
     "bcryptjs": "3.0.3",
     "drizzle-orm": "0.45.4",
     "epubjs": "^0.3.93",
+    "jszip": "3.10.1",
     "nanoid": "^5.0.7",
     "next": "14.2.35",
     "pdfjs-dist": "^4.6.82",
