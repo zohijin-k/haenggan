@@ -16,6 +16,7 @@ if (!["127.0.0.1", "localhost"].includes(parsed.hostname) || !parsed.pathname.in
 process.env.DATABASE_URL = url;
 process.env.SESSION_SECRET = "integration-test-secret-0123456789abcdef";
 process.env.COOKIE_SECURE = "false";
+process.env.BCRYPT_COST = "4";
 
 const { getDb, closeDb } = await import("@/server/db/client");
 const { runMigrations } = await import("@/server/db/migrate");

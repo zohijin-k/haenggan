@@ -24,3 +24,9 @@ export function cookieSecure(): boolean {
 export function uploadDir(): string {
   return process.env.UPLOAD_DIR?.trim() || "./data/uploads";
 }
+
+// bcrypt 비용. 운영 기본 12. 통합 테스트는 속도를 위해 낮춘다(4~15만 허용).
+export function bcryptCost(): number {
+  const n = Number(process.env.BCRYPT_COST);
+  return Number.isInteger(n) && n >= 4 && n <= 15 ? n : 12;
+}
