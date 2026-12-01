@@ -1,6 +1,6 @@
 ## Term Project
 
-### 읽은 만큼만 보이는 함께 읽기 서비스 「행간」 구현
+###  온라인 공유 독서 서비스 「행간」 구현
 #### 과제 보고서: [보고서 PDF 보기](docs/report.pdf)
 #### 시연 영상: [시연 영상 보기](https://drive.google.com/file/d/1-UdsyyjSO1HFFdtIaESMFRhcKkSdz8O7/view?usp=drive_link)
 
