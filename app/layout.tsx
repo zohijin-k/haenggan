@@ -11,7 +11,8 @@ import "@fontsource/gowun-dodum/400.css";
 // 본문/UI 폰트: Pretendard 가변 폰트 — 한글 전체 글립을 하나의 woff2 파일에
 // 담고 있어(45~920 weight) Noto Serif KR의 명조/붓글씨 인상 대신
 // 깔끔한 UI 서체를 제공한다.
-import "pretendard/dist/web/variable/pretendardvariable.css";
+// 글자 범위별로 나뉜 파일(dynamic subset)을 써서, 화면에 나온 글자에 필요한 조각만 받는다(통짜 파일은 2MB).
+import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

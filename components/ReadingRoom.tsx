@@ -226,7 +226,7 @@ export default function ReadingRoom({ initial, myNoteFont }: { initial: GroupSta
   return (
     <div className="flex h-[100dvh] flex-col bg-paper">
       <header className="flex h-14 shrink-0 items-center gap-1 border-b border-ink/10 px-2">
-        <Link href="/library" aria-label="내 서재" className="flex h-11 w-11 items-center justify-center rounded-full text-lg text-ink hover:bg-ink/5">
+        <Link href="/library" prefetch={false} aria-label="내 서재" className="flex h-11 w-11 items-center justify-center rounded-full text-lg text-ink hover:bg-ink/5">
           ←
         </Link>
         <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -269,7 +269,9 @@ export default function ReadingRoom({ initial, myNoteFont }: { initial: GroupSta
               }}
             />
           ) : (
-            <p className="p-6 text-base text-ink/80">책을 펼치는 중…</p>
+            <p className="flex h-full items-center justify-center text-base text-ink/80" role="status">
+              책을 펼치는 중…
+            </p>
           )}
 
           {tocOpen && (

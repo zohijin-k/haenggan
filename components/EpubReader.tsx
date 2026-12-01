@@ -1,7 +1,13 @@
 "use client";
 
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+// epub.js를 이 화면의 첫 번들에 함께 넣는다. 동적으로 불러오면 화면 코드가 다 실행된 뒤에야 받기 시작해서
+// 느린 회선에서 첫 화면이 1초 넘게 늦어졌다(docs/report.md 측정). 모듈을 불러올 때 window를 쓰지 않아 서버 렌더링에서도 안전하다.
+import ePub from "epubjs";
+import { installEpubQueueTick } from "@/lib/epubQueueTick";
 import { withAlpha } from "@/lib/palette";
+
+installEpubQueueTick();
 
 type SelectionRect = { x: number; y: number; width: number; height: number };
 
@@ -74,6 +80,8 @@ const EpubReader = forwardRef<ReaderHandle, Props>(function EpubReader(
   myColorRef.current = myColor;
   const marksRef = useRef(marks);
   marksRef.current = marks;
+  // 첫 화면을 다 그릴 때까지 빈 화면 대신 안내 한 줄을 보인다.
+  const [opened, setOpened] = useState(false);
 
   useImperativeHandle(ref, () => ({
     next: () => renditionRef.current?.next(),
@@ -86,6 +94,7 @@ const EpubReader = forwardRef<ReaderHandle, Props>(function EpubReader(
   restyle.current = () => {
     const root = viewerRef.current;
     if (!root) return;
+    for (const rect of Array.from(root.querySelectorAll("g.hg-underline rect"))) rect.setAttribute("stroke", "none");
     const lines = Array.from(root.querySelectorAll("svg line")) as SVGLineElement[];
     const buckets = new Map<number, SVGLineElement[]>();
     for (const ln of lines) {
@@ -154,7 +163,9 @@ const EpubReader = forwardRef<ReaderHandle, Props>(function EpubReader(
             callbacks.current.onMarkClick?.(Array.from(new Set([...w.ids, ...group])));
           },
           "hg-underline",
-          { "mix-blend-mode": "normal" }
+          // epub.js 기본값은 그룹(g)에 stroke=black(투명도 0.3)을 줘서, 밑줄과 함께 그려지는 클릭 영역 사각형에
+          // 얇은 테두리가 생긴다. 그룹의 stroke를 끄고 선(line)에만 색을 칠한다.
+          { stroke: "none", "stroke-opacity": "1", "mix-blend-mode": "normal" }
         );
         drawn.current.set(cfi, `${w.ids.join(",")}|${w.color}`);
       } catch {
@@ -193,13 +204,15 @@ const EpubReader = forwardRef<ReaderHandle, Props>(function EpubReader(
   useEffect(() => {
     let cancelled = false;
     let book: any = null;
+    const drawnMarks = drawn.current;
+    let indexTimer: ReturnType<typeof setTimeout> | null = null;
+    setOpened(false);
     const keyHandler = (e: KeyboardEvent) => {
       if (e.key === "ArrowRight") renditionRef.current?.next();
       if (e.key === "ArrowLeft") renditionRef.current?.prev();
     };
 
     (async () => {
-      const ePub = (await import("epubjs")).default;
       if (cancelled || !viewerRef.current) return;
       book = ePub(bookData.slice(0));
       const rendition = book.renderTo(viewerRef.current, {
@@ -265,9 +278,13 @@ const EpubReader = forwardRef<ReaderHandle, Props>(function EpubReader(
 
       await rendition.display(startCfi || undefined);
       if (cancelled) return;
+      setOpened(true);
       const nav = await book.loaded.navigation;
       callbacks.current.onReady?.((nav?.toc ?? []).map((t: any) => ({ label: String(t.label).trim(), href: t.href })));
-      // 위치 색인은 첫 화면을 띄운 뒤에 만들어지므로, 다 만들어지면 지금 위치의 진행률을 다시 알린다.
+      // 위치 색인(진행률 계산용)은 본문을 그린 뒤에, 첫 화면 그리기와 겹치지 않게 조금 미뤄서 만든다.
+      // 다 만들어지면 지금 위치의 진행률을 다시 알린다.
+      await new Promise<void>((resolve) => (indexTimer = setTimeout(resolve, 300)));
+      if (cancelled) return;
       book.locations
         .generate(1000)
         .then(() => {
@@ -286,6 +303,7 @@ const EpubReader = forwardRef<ReaderHandle, Props>(function EpubReader(
 
     return () => {
       cancelled = true;
+      if (indexTimer) clearTimeout(indexTimer);
       window.removeEventListener("keyup", keyHandler);
       try {
         renditionRef.current?.destroy();
@@ -294,7 +312,7 @@ const EpubReader = forwardRef<ReaderHandle, Props>(function EpubReader(
         // 정리 중 오류는 무시
       }
       renditionRef.current = null;
-      drawn.current.clear();
+      drawnMarks.clear();
     };
     // startCfi는 처음 열 때만 쓴다
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -314,7 +332,16 @@ const EpubReader = forwardRef<ReaderHandle, Props>(function EpubReader(
     }
   }, [myColor]);
 
-  return <div ref={viewerRef} className="epub-container h-full w-full" data-testid="reader" />;
+  return (
+    <div className="relative h-full w-full">
+      <div ref={viewerRef} className="epub-container h-full w-full" data-testid="reader" />
+      {!opened && (
+        <p className="absolute inset-0 flex items-center justify-center bg-paper text-base text-ink/80" role="status">
+          책을 펼치는 중…
+        </p>
+      )}
+    </div>
+  );
 });
 
 export default EpubReader;
