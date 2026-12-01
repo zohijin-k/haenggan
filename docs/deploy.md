@@ -154,7 +154,8 @@ docker images haenggan-app       # 서버: deploy.sh가 지금 것과 바로 전
 | 항목 | 값 |
 |---|---|
 | 날짜 | 2026-12-01 (KST) |
-| 배포 커밋 SHA | `5a7e1eae3f97` (이미지 `haenggan-app:5a7e1eae3f97`) |
+| 배포 커밋 SHA | **main의 최신 커밋**(이 표를 고친 커밋). 이미지 태그는 그 SHA 앞 12자(`haenggan-app:<SHA>`)이고, 서버 `~/haenggan/deployments.log`의 마지막 줄과 `.env`의 `APP_IMAGE_TAG`로 확인한다. 제출 SHA는 LMS에 기재 |
+| 배포 이력 | ① 2026-12-01 첫 배포 `5d4e6aaf8218`(docs: README, report…) ② 같은 날 `5f258c1cf22b`(fix(join)…) ③ 저장소 이전 뒤 main 최신 커밋으로 다시 배포(시드는 다시 돌리지 않음). ①②의 서버 로그에는 저장소를 옮기기 전 SHA(`5a7e1eae3f97`, `bb7b58cdc46e`)로 남아 있다. 옮길 때 커밋 메시지와 보고서 파일만 정리해서 코드는 같다 |
 | 접속 주소 | http://s.jedutools.io:24025 (서버 안 80 → 밖 24025). 테스트 계정은 LMS에 기재 |
 | 서버 | Ubuntu 24.04.5 LTS, 사용자 `ubuntu`, SSH는 밖 14025 → 서버 안 7777 |
 | `uname -m` / 메모리 / 디스크 여유 | 첫 접속: `x86_64` / 1961MB(스왑 없음) / `/` 8.7G 중 6.6G 여유. 배포 뒤: 사용 511MB, 스왑 1GB(사용 0) / 4.4G 여유(50%) |
