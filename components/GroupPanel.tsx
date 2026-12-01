@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import ColorPicker from "./ColorPicker";
 import ConfirmDialog from "./ConfirmDialog";
-import StatusBadge from "./StatusBadge";
 import { api, errorMessage } from "@/lib/api";
 import type { GroupState } from "@/lib/apiTypes";
+import { STATUS_LABEL } from "@/lib/rules";
 
 type Dialog = "start" | "finish" | "leave" | "delete" | null;
 
@@ -127,10 +127,11 @@ export default function GroupPanel({
   return (
     <div className="space-y-8 p-4" data-testid="group-panel">
       <section className="space-y-3">
-        <div className="flex items-center gap-2">
-          <h2 className="min-w-0 truncate text-lg font-medium text-ink">{group.name}</h2>
-          <StatusBadge status={group.status} />
-        </div>
+        <h2 className="truncate text-lg font-medium text-ink">{group.name}</h2>
+        <p className="text-[15px] text-ink">
+          {STATUS_LABEL[group.status]}
+          {isHost ? " · 내가 방장" : ""}
+        </p>
         <p className="text-[15px] text-ink/80">
           {group.book.title}
           {group.book.author ? ` · ${group.book.author}` : ""}

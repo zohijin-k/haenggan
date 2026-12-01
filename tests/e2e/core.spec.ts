@@ -146,8 +146,14 @@ test("메모는 읽은 만큼만 보이고, 나간 멤버의 메모는 이름 �
   // 위치 색인이 끝나면 진행률이 0이 아니게 보이고 서버에도 저장된다
   await expect(b.getByTestId("location")).not.toHaveText(/ 0%$/);
   await expect.poll(async () => (await b.request.get(`/api/groups/${code}`)).json().then((r) => r.group.me.percentage)).toBeGreaterThan(0);
+  // 밑줄만 그린다: 클릭 영역 사각형에 테두리가 없다
+  for (const stroke of await mark(b, note.id).locator("rect").evaluateAll((els) => els.map((el) => getComputedStyle(el).stroke))) {
+    expect(stroke).toBe("none");
+  }
   await mark(b, note.id).dispatchEvent("click");
   const entry = b.getByTestId("note-entry");
+  // 인용문은 따옴표와 회색 글자로만 구분한다(왼쪽 색 세로줄 없음)
+  expect(await entry.getByTestId("note-quote").evaluate((el) => getComputedStyle(el).borderLeftWidth)).toBe("0px");
   await expect(entry.getByTestId("note-author")).toContainText("덕돌");
   await expect(entry.getByTestId("note-text")).toHaveText("여기서 웃었다");
   expect(await entry.getByTestId("note-text").evaluate((el) => getComputedStyle(el).fontFamily)).toContain("Nanum Pen Script");
@@ -167,6 +173,9 @@ test("메모는 읽은 만큼만 보이고, 나간 멤버의 메모는 이름 �
     await sectionFrame(b, 3);
     await expect(mark(b, note.id)).toHaveCount(1);
     await expect(mark(b, note.id).locator("line").first()).toHaveAttribute("stroke", ANON_LINE);
+    for (const stroke of await mark(b, note.id).locator("rect").evaluateAll((els) => els.map((el) => getComputedStyle(el).stroke))) {
+      expect(stroke).toBe("none");
+    }
     const [anon] = await notesVia(b, code);
     expect(anon.author).toBeNull();
     expect(JSON.stringify(anon)).not.toContain("nanum-pen");
@@ -193,6 +202,10 @@ test("메모는 읽은 만큼만 보이고, 나간 멤버의 메모는 이름 �
   await expect(b.getByRole("status")).toHaveText("완독한 모임에는 메모를 남길 수 없어요.");
 
   await b.screenshot({ path: `test-results/screens/reading-${test.info().project.name}.png` });
+
+  // 서재의 모임 링크는 모임 이름, 책 제목, 상태, 진행률로 읽힌다
+  await b.goto("/library");
+  await expect(b.getByRole("link", { name: /^봄·봄, 책 봄·봄, 완독, 내 진행 \d+%$/ })).toBeVisible();
   await hostCtx.close();
   await memberCtx.close();
 });

@@ -1,12 +1,12 @@
 import { redirect } from "next/navigation";
 import BackLink from "@/components/BackLink";
 import JoinForm from "@/components/JoinForm";
-import StatusBadge from "@/components/StatusBadge";
 import { currentUser } from "@/server/auth/current";
 import { getDb } from "@/server/db/client";
 import { ApiError } from "@/server/http";
 import { previewByCode } from "@/server/services/groups";
 import type { JoinPreview } from "@/lib/apiTypes";
+import { STATUS_LABEL } from "@/lib/rules";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "모임 참가 · 행간" };
@@ -37,13 +37,13 @@ export default async function JoinPage({ params }: { params: { code: string } })
       <BackLink />
       {preview && (
         <header className="mb-6 mt-2">
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-medium text-ink">{preview.name}</h1>
-            <StatusBadge status={preview.status} />
-          </div>
+          <h1 className="text-2xl font-medium text-ink">{preview.name}</h1>
           <p className="mt-1 text-base text-ink/80">
             {preview.bookTitle}
-            {preview.bookAuthor ? ` · ${preview.bookAuthor}` : ""} · {preview.memberCount}/{preview.capacity}명
+            {preview.bookAuthor ? ` · ${preview.bookAuthor}` : ""}
+          </p>
+          <p className="text-base text-ink/80">
+            {STATUS_LABEL[preview.status]} · {preview.memberCount}/{preview.capacity}명
           </p>
         </header>
       )}

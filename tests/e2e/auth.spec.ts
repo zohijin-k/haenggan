@@ -33,11 +33,13 @@ test("회원가입 → 내 서재 → 글씨체 변경이 새로고침 후에도
   const logoutHeight = await page.getByRole("button", { name: "로그아웃" }).evaluate((el) => el.getBoundingClientRect().height);
   expect(logoutHeight).toBeLessThan(50);
 
-  const pen = page.getByRole("radio", { name: /펜글씨/ });
+  // 글씨체 버튼은 "○○ 글씨체"로 읽힌다
+  for (const name of ["동글 글씨체", "펜글씨 글씨체", "또박 글씨체"]) await expect(page.getByRole("radio", { name })).toBeVisible();
+  const pen = page.getByRole("radio", { name: "펜글씨 글씨체" });
   await pen.click();
   await expect(pen).toHaveAttribute("aria-checked", "true");
   await page.reload();
-  await expect(page.getByRole("radio", { name: /펜글씨/ })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("radio", { name: "펜글씨 글씨체" })).toHaveAttribute("aria-checked", "true");
   await page.screenshot({ path: `test-results/screens/library-${test.info().project.name}.png`, fullPage: true });
 
   await page.getByRole("button", { name: "로그아웃" }).click();

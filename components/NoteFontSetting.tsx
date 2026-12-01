@@ -39,6 +39,7 @@ export default function NoteFontSetting({ initial }: { initial: string }) {
               type="button"
               role="radio"
               aria-checked={selected}
+              aria-label={`${f.label} 글씨체`}
               disabled={saving !== null}
               onClick={() => choose(f.value)}
               className={`flex min-h-[56px] items-center justify-between gap-3 rounded-xl border px-4 py-2 text-left transition sm:min-h-[80px] sm:flex-col sm:items-start sm:justify-center sm:gap-1 ${

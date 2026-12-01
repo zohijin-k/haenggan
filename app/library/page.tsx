@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import LogoutButton from "@/components/LogoutButton";
 import NoteFontSetting from "@/components/NoteFontSetting";
-import StatusBadge from "@/components/StatusBadge";
+import { STATUS_LABEL } from "@/lib/rules";
 import { currentUser } from "@/server/auth/current";
 import { getDb } from "@/server/db/client";
 import { listMyGroups } from "@/server/services/groups";
@@ -41,7 +41,11 @@ export default async function LibraryPage() {
           <ul className="divide-y divide-ink/10 border-y border-ink/10">
             {groups.map((g) => (
               <li key={g.code}>
-                <Link href={`/session/${g.code}`} className="flex items-center gap-4 py-4">
+                <Link
+                  href={`/session/${g.code}`}
+                  aria-label={`${g.name}, 책 ${g.bookTitle}, ${STATUS_LABEL[g.status]}, 내 진행 ${Math.round(g.myPercentage * 100)}%`}
+                  className="flex items-center gap-4 py-4"
+                >
                   <div className="h-16 w-11 shrink-0 overflow-hidden rounded-sm bg-ink/5">
                     {g.hasCover && (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -49,16 +53,13 @@ export default async function LibraryPage() {
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className="truncate text-base font-medium text-ink">{g.name}</p>
-                      <StatusBadge status={g.status} />
-                    </div>
+                    <p className="truncate text-base font-medium text-ink">{g.name}</p>
                     <p className="truncate text-[15px] text-ink/70">
                       {g.bookTitle}
                       {g.bookAuthor ? ` · ${g.bookAuthor}` : ""}
                     </p>
                     <p className="text-sm text-ink/70">
-                      {g.role === "HOST" ? "방장 · " : ""}
+                      {STATUS_LABEL[g.status]} · {g.role === "HOST" ? "방장 · " : ""}
                       {g.memberCount}명 · 내 진행 {Math.round(g.myPercentage * 100)}%
                     </p>
                   </div>

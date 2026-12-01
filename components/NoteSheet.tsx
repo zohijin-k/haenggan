@@ -44,9 +44,10 @@ export default function NoteSheet(props: CreateProps | ViewProps) {
   );
 }
 
-function Quote({ text, color }: { text: string; color: string }) {
+// 인용은 따옴표와 회색 글자로만 구분한다(왼쪽 색 세로줄 없음).
+function Quote({ text }: { text: string }) {
   return (
-    <p className="line-clamp-3 border-l-2 pl-3 text-[15px] leading-relaxed text-ink/80" style={{ borderColor: color }}>
+    <p data-testid="note-quote" className="line-clamp-3 text-[15px] leading-relaxed text-ink/70">
       “{text}”
     </p>
   );
@@ -56,7 +57,7 @@ function CreateBody({ quote, myColor, myNoteFont, busy, error, onSave, onCancel 
   const [note, setNote] = useState("");
   return (
     <div className="space-y-3">
-      <Quote text={quote} color={myColor} />
+      <Quote text={quote} />
       <label htmlFor="note-input" className="sr-only">
         메모
       </label>
@@ -110,7 +111,6 @@ function ViewBody({ entries, canEdit, busyId, error, onClose, onUpdate, onDelete
         {entries.map((h, i) => {
           const name = h.author?.nickname ?? ANONYMOUS_LABEL;
           const nameColor = h.author?.color ?? ANONYMOUS_TEXT_COLOR;
-          const lineColor = h.author?.color ?? ANONYMOUS_TEXT_COLOR;
           const mine = h.author?.isMe === true;
           return (
             <article
@@ -124,7 +124,7 @@ function ViewBody({ entries, canEdit, busyId, error, onClose, onUpdate, onDelete
                 {mine && <span className="font-normal text-ink/70"> (나)</span>}
                 <span className="font-normal text-ink/70"> · {formatDate(h.createdAt)}</span>
               </p>
-              <Quote text={h.selectedText} color={lineColor} />
+              <Quote text={h.selectedText} />
               {editing === h.id ? (
                 <>
                   <textarea
