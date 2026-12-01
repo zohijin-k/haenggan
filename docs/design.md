@@ -164,6 +164,17 @@ RECRUITING ──[읽기 시작 · 방장]──▶ READING ──[완독 처리
 { "id": "…", "cfiRange": "…", "selectedText": "…", "note": "…", "createdAt": "…", "updatedAt": "…", "author": null }
 ```
 
+### 9-1. 오류 코드
+
+| 상태 | code | 언제 |
+|---|---|---|
+| 400 | `EPUB_INVALID`, `EPUB_REQUIRED`, `NICKNAME_INVALID`, `COLOR_INVALID`, `GROUP_NAME_INVALID`, `CFI_INVALID`, `CFI_OUT_OF_BOOK`, `PERCENTAGE_INVALID`, `SELECTED_TEXT_REQUIRED`, `NOTE_TOO_LONG`, `VERSION_REQUIRED`, `STATUS_INVALID`, `NOTHING_TO_UPDATE` | 입력 형식 |
+| 401 | `UNAUTHENTICATED`, `INVALID_CREDENTIALS` | 로그인 필요, 로그인 실패 |
+| 403 | `NOT_HOST`, `HOST_CANNOT_LEAVE`, `NOT_AUTHOR`, `ANONYMOUS_HIGHLIGHT` | 역할·소유권 |
+| 404 | `GROUP_NOT_FOUND`(없는 코드·비멤버 공통), `HIGHLIGHT_NOT_FOUND`, `FILE_NOT_FOUND` | |
+| 409 | `INVALID_TRANSITION`, `VERSION_CONFLICT`, `GROUP_FINISHED`, `GROUP_STARTED`, `HAS_HIGHLIGHTS`, `GROUP_NOT_READING`, `BEYOND_PROGRESS`, `GROUP_FULL`, `ALREADY_MEMBER`, `COLOR_TAKEN`, `NICKNAME_TAKEN`, `EMAIL_TAKEN` | 상태·업무 규칙 |
+| 413 | `EPUB_TOO_LARGE`, `PAYLOAD_TOO_LARGE` | 크기 |
+
 ## 10. 인증과 화면 흐름
 
 - 회원가입은 이메일과 비밀번호만 받는다. 이메일은 앞뒤 공백 제거 후 소문자로 저장한다. 비밀번호는 8자 이상, 72바이트 이하(bcrypt 한계).
@@ -228,3 +239,13 @@ RECRUITING ──[읽기 시작 · 방장]──▶ READING ──[완독 처리
   - 통합 테스트 DB(`db-test`)는 로컬 loopback·tmpfs 전용이라 고정 계정(haenggan_test)을 compose에 둔다. 실제 비밀값이 아니다.
     테스트 준비 코드는 접속 대상이 로컬의 `*test*` DB가 아니면 시작하지 않는다.
   - 배포 방식과 `COOKIE_SECURE` 판단은 `docs/deploy.md`.
+- 2026-12-01 R2 구현 중 정한 것:
+  - 진행률: 위치는 앞으로만 간다. 다만 가장 먼 위치와 정확히 같은 위치에서 진행률만 더 높게 오면 진행률만 올린다
+    (epub.js가 첫 화면을 띄운 뒤에 위치 색인을 만들어서, 첫 보고는 0%이기 때문).
+  - 진행 위치·밑줄 CFI는 형식뿐 아니라 책 범위(`/6/2n`, n ≤ spine 수)도 검사한다(400 `CFI_OUT_OF_BOOK`).
+  - 모임 삭제 거절은 상태를 먼저 본다: 모집 중이 아니면 `GROUP_STARTED`, 모집 중인데 메모가 있으면 `HAS_HIGHLIGHTS`.
+  - 메모 수정·삭제 검사 순서: 비멤버 404 → 이 모임의 메모가 아님 404 → 익명 403(`ANONYMOUS_HIGHLIGHT`) → 남의 것 403 → 완독 409.
+  - 같은 문장(같은 CFI)에 여러 사람이 밑줄을 그으면 epub.js가 하나만 그릴 수 있어서 한 줄로 묶고, 누르면 묶인 메모를 모두 보여 준다.
+  - 예전 읽기 화면에는 쪽 넘김이 없어서 이전/다음 버튼, 방향키, 목차를 추가했다.
+  - 책 파일은 epub.js에 URL 대신 받은 바이트(ArrayBuffer)를 넘긴다(확장자 없는 API 주소를 폴더로 오해하는 문제를 피함).
+  - 화면은 서버가 거른 목록을 받고, 그릴 때 `isRevealedAt`으로 한 번 더 확인한다. 비교 오류는 숨김.
