@@ -1,0 +1,4 @@
+{
+  "extends": "next/core-web-vitals",
+  "ignorePatterns": ["drizzle/", "public/", "dist/", "test-results/", "playwright-report/"]
+}
